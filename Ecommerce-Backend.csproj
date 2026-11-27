@@ -1,0 +1,193 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Ecommerce_Backend</RootNamespace>
+    <UserSecretsId>e2efb12d-d808-4204-bb8a-f0afe31902c1</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation.AspNetCore" Version="11.0.0" />
+    <PackageReference Include="Google.Apis.Auth" Version="1.78.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Ecommerce.API\" />
+    <Folder Include="Ecommerce.API\Application\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Admin\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Auth\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Buyer\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Cart\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Category\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Chatbot\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Commission\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Notification\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Order\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Payment\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Pickup\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Product\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Return\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Review\" />
+    <Folder Include="Ecommerce.API\Application\DTOs\Supplier\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Auth\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Buyer\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Cart\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Category\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Commission\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Notification\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Order\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Payment\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Pickup\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Product\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Return\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Review\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Implementations\Supplier\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Auth\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Buyer\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Cart\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Category\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Commission\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Notification\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Order\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Payment\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Pickup\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Product\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Return\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Review\" />
+    <Folder Include="Ecommerce.API\Application\Repositories\Interfaces\Supplier\" />
+    <Folder Include="Ecommerce.API\Application\Services\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Admin\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Auth\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Buyer\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Cart\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Category\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Chatbot\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Commission\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Notification\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Order\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Payment\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Pickup\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Product\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Return\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Review\" />
+    <Folder Include="Ecommerce.API\Application\Services\Implementations\Supplier\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Admin\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Auth\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Buyer\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Cart\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Category\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Chatbot\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Commission\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Notification\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Order\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Payment\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Pickup\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Product\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Return\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Review\" />
+    <Folder Include="Ecommerce.API\Application\Services\Interfaces\Supplier\" />
+    <Folder Include="Ecommerce.API\Application\Validators\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Auth\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Cart\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Category\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Commission\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Order\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Payment\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Pickup\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Product\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Return\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Review\" />
+    <Folder Include="Ecommerce.API\Application\Validators\Supplier\" />
+    <Folder Include="Ecommerce.API\Configuration\" />
+    <Folder Include="Ecommerce.API\Controllers\" />
+    <Folder Include="Ecommerce.API\Controllers\Admin\" />
+    <Folder Include="Ecommerce.API\Controllers\Auth\" />
+    <Folder Include="Ecommerce.API\Controllers\Buyer\" />
+    <Folder Include="Ecommerce.API\Controllers\Cart\" />
+    <Folder Include="Ecommerce.API\Controllers\Category\" />
+    <Folder Include="Ecommerce.API\Controllers\Chatbot\" />
+    <Folder Include="Ecommerce.API\Controllers\Commission\" />
+    <Folder Include="Ecommerce.API\Controllers\Notification\" />
+    <Folder Include="Ecommerce.API\Controllers\Order\" />
+    <Folder Include="Ecommerce.API\Controllers\Payment\" />
+    <Folder Include="Ecommerce.API\Controllers\Pickup\" />
+    <Folder Include="Ecommerce.API\Controllers\Product\" />
+    <Folder Include="Ecommerce.API\Controllers\Return\" />
+    <Folder Include="Ecommerce.API\Controllers\Review\" />
+    <Folder Include="Ecommerce.API\Controllers\Supplier\" />
+    <Folder Include="Ecommerce.API\Domain\" />
+    <Folder Include="Ecommerce.API\Domain\Constants\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Buyer\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Cart\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Category\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Commission\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Identity\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Notification\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Order\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Payment\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Pickup\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Product\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Return\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Review\" />
+    <Folder Include="Ecommerce.API\Domain\Entities\Supplier\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Commission\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Order\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Payment\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Pickup\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Product\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Return\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\Supplier\" />
+    <Folder Include="Ecommerce.API\Domain\Enums\User\" />
+    <Folder Include="Ecommerce.API\Filters\" />
+    <Folder Include="Ecommerce.API\Infrastructure\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Buyer\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Cart\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Category\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Commission\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Identity\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Notification\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Order\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Payment\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Pickup\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Product\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Return\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Review\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Configurations\Supplier\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Data\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Data\Seed\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\AI\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\Authentication\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\Email\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\FileStorage\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\FileStorage\Cloud\" />
+    <Folder Include="Ecommerce.API\Infrastructure\ExternalServices\FileStorage\Local\" />
+    <Folder Include="Ecommerce.API\Infrastructure\Migrations\" />
+    <Folder Include="Ecommerce.API\Middleware\" />
+  </ItemGroup>
+
+</Project>
