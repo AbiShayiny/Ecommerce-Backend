@@ -8,6 +8,7 @@ public sealed class JwtOptions
     public const string Algorithm = "HS256";
     public const string SubjectClaimType = "sub";
     public const string RoleClaimType = "role";
+    public const string SessionClaimType = "sid";
 
     public static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);

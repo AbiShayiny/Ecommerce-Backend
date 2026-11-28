@@ -15,8 +15,13 @@ public sealed class AuthController(
 {
     internal const string GoogleChallengeRateLimitPolicy = "GoogleChallenge";
     internal const string PasswordLoginRateLimitPolicy = "PasswordLogin";
+    internal const string RefreshTokenRateLimitPolicy = "RefreshToken";
+    internal const string LogoutRateLimitPolicy = "Logout";
     internal const string GoogleChallengeCookieName = "__Host-google-challenge";
     private const string AllowedOriginKey = "GoogleAuth:AllowedOrigin";
+    private const string AuthSessionAllowedOriginKey = "AuthSession:AllowedOrigin";
+    private const string CsrfHeaderName = "X-CSRF-Protection";
+    private const string RefreshCookieName = "__Host-refresh";
 
     [AllowAnonymous]
     [HttpPost("login")]
@@ -25,6 +30,7 @@ public sealed class AuthController(
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
     public async Task<ActionResult<LoginResponse>> Login(
@@ -37,11 +43,16 @@ public sealed class AuthController(
             return BadRequest();
         }
 
-        LoginResponse? response;
+        if (!IsTrustedSessionRequest())
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        PasswordLoginResult? result;
 
         try
         {
-            response = await passwordLoginService.LoginAsync(request, cancellationToken);
+            result = await passwordLoginService.LoginAsync(request, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -58,14 +69,164 @@ public sealed class AuthController(
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
-        if (response is null)
+        if (result is null)
         {
             return Problem(
                 title: "Authentication failed.",
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        return Ok(response);
+        WriteRefreshCookie(result.RefreshCredential, result.RefreshExpiresAtUtc);
+        return Ok(result.Response);
+    }
+
+    [AllowAnonymous]
+    [HttpPost("refresh")]
+    [EnableRateLimiting(RefreshTokenRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<LoginResponse>> Refresh(
+        [FromServices] IAuthSessionService authSessionService,
+        [FromServices] IJwtTokenService jwtTokenService,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        if (!IsTrustedSessionRequest())
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        try
+        {
+            var result = await authSessionService.RotateRefreshTokenAsync(
+                Request.Cookies[RefreshCookieName], cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (result.Status is RefreshTokenRotationStatus.Rejected or RefreshTokenRotationStatus.ReuseDetected)
+            {
+                return Problem(
+                    title: "Authentication failed.",
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            if (result.Status != RefreshTokenRotationStatus.Rotated ||
+                result.Credentials is not { } session ||
+                string.IsNullOrWhiteSpace(session.RefreshCredential) ||
+                session.AbsoluteExpiresAtUtc == default)
+            {
+                throw new InvalidOperationException("Refresh rotation returned an inconsistent result.");
+            }
+
+            var token = jwtTokenService.IssueAccessToken(session.UserId, session.Role, session.SessionId);
+            var response = new LoginResponse(
+                session.UserId, session.Role, token.AccessToken, "Bearer", token.ExpiresInSeconds);
+
+            WriteRefreshCookie(session.RefreshCredential, session.AbsoluteExpiresAtUtc);
+            return Ok(response);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Token refresh failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+
+            return Problem(
+                title: "Unable to complete token refresh.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("logout")]
+    [EnableRateLimiting(LogoutRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Logout(
+        [FromServices] IAuthSessionService authSessionService,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        if (!IsTrustedSessionRequest())
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        try
+        {
+            await authSessionService.RevokeSessionAsync(
+                Request.Cookies[RefreshCookieName], cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Logout failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+
+            return Problem(
+                title: "Unable to complete logout.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        Response.Cookies.Delete(RefreshCookieName, CreateRefreshCookieOptions());
+        return NoContent();
+    }
+
+    private void WriteRefreshCookie(string refreshCredential, DateTimeOffset expiresAtUtc)
+    {
+        Response.Cookies.Append(
+            RefreshCookieName, refreshCredential, CreateRefreshCookieOptions(expiresAtUtc));
+    }
+
+    private static CookieOptions CreateRefreshCookieOptions(DateTimeOffset? expiresAtUtc = null) =>
+        new()
+        {
+            Secure = true,
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            Expires = expiresAtUtc
+        };
+
+    private bool IsTrustedSessionRequest()
+    {
+        var allowedOrigin = configuration[AuthSessionAllowedOriginKey];
+        var requestOrigin = Request.Headers.Origin;
+        var csrf = Request.Headers[CsrfHeaderName];
+
+        return requestOrigin.Count == 1 &&
+            csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
+            Uri.TryCreate(allowedOrigin, UriKind.Absolute, out var origin) &&
+            origin.Scheme == Uri.UriSchemeHttps &&
+            !string.IsNullOrEmpty(origin.Host) &&
+            string.IsNullOrEmpty(origin.UserInfo) &&
+            string.Equals(allowedOrigin, origin.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) &&
+            string.Equals(requestOrigin[0], allowedOrigin, StringComparison.Ordinal);
     }
 
     [AllowAnonymous]

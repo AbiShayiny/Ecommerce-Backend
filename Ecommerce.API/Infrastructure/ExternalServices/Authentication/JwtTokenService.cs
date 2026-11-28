@@ -36,7 +36,7 @@ public sealed class JwtTokenService : IJwtTokenService
         _signingCredentials = new SigningCredentials(signingKey, JwtOptions.Algorithm);
     }
 
-    public AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role)
+    public AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role, Guid sessionId)
     {
         if (userId == Guid.Empty)
         {
@@ -46,6 +46,11 @@ public sealed class JwtTokenService : IJwtTokenService
         if (role is not (UserRoles.Buyer or UserRoles.Supplier or UserRoles.Admin))
         {
             throw new ArgumentException("A supported Identity role is required.", nameof(role));
+        }
+
+        if (sessionId == Guid.Empty)
+        {
+            throw new ArgumentException("A non-empty session ID is required.", nameof(sessionId));
         }
 
         var issuedAtUtc = DateTimeOffset.UtcNow;
@@ -59,7 +64,8 @@ public sealed class JwtTokenService : IJwtTokenService
             { JwtOptions.SubjectClaimType, userId.ToString("D") },
             { JwtOptions.RoleClaimType, role },
             { JwtRegisteredClaimNames.Iat, issuedAt },
-            { JwtRegisteredClaimNames.Exp, expiresAt }
+            { JwtRegisteredClaimNames.Exp, expiresAt },
+            { JwtOptions.SessionClaimType, sessionId.ToString("D") }
         };
 
         var token = new JwtSecurityToken(new JwtHeader(_signingCredentials), payload);
