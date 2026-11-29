@@ -1,6 +1,8 @@
+
 using System;
 using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Infrastructure.Configurations.Identity;
+using Ecommerce_Backend.Infrastructure.Configurations.Category;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -22,5 +24,6 @@ public sealed class ApplicationDbContext
         base.OnModelCreating(builder);
         builder.ApplyConfiguration(new ApplicationUserConfiguration());
         builder.ApplyConfiguration(new GoogleSignInChallengeConfiguration());
+        builder.ApplyConfiguration(new CategoryConfiguration());
     }
 }
