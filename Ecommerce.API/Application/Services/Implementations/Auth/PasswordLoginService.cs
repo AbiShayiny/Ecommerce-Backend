@@ -40,6 +40,7 @@ public sealed class PasswordLoginService(
             return null;
         }
 
+        var tokenVersion = user.TokenVersion;
         var isLockedOut = await userManager.IsLockedOutAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -65,7 +66,7 @@ public sealed class PasswordLoginService(
             return null;
         }
 
-        var token = jwtTokenService.IssueAccessToken(user.Id, UserRoles.Admin);
+        var token = jwtTokenService.IssueAccessToken(user.Id, UserRoles.Admin, tokenVersion);
 
         return new LoginResponse(
             user.Id,

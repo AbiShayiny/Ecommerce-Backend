@@ -36,7 +36,7 @@ public sealed class JwtTokenService : IJwtTokenService
         _signingCredentials = new SigningCredentials(signingKey, JwtOptions.Algorithm);
     }
 
-    public AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role)
+    public AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role, long tokenVersion)
     {
         if (userId == Guid.Empty)
         {
@@ -48,6 +48,8 @@ public sealed class JwtTokenService : IJwtTokenService
             throw new ArgumentException("A supported Identity role is required.", nameof(role));
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(tokenVersion);
+
         var issuedAtUtc = DateTimeOffset.UtcNow;
         var issuedAt = issuedAtUtc.ToUnixTimeSeconds();
         var expiresAt = issuedAtUtc.Add(JwtOptions.AccessTokenLifetime).ToUnixTimeSeconds();
@@ -58,6 +60,7 @@ public sealed class JwtTokenService : IJwtTokenService
             { JwtRegisteredClaimNames.Aud, _audience },
             { JwtOptions.SubjectClaimType, userId.ToString("D") },
             { JwtOptions.RoleClaimType, role },
+            { JwtOptions.TokenVersionClaimType, tokenVersion },
             { JwtRegisteredClaimNames.Iat, issuedAt },
             { JwtRegisteredClaimNames.Exp, expiresAt }
         };

@@ -15,12 +15,15 @@ public sealed class ApplicationDbContext
     {
     }
 
+    public DbSet<AdminAccountStatusAudit> AdminAccountStatusAudits => Set<AdminAccountStatusAudit>();
+
     public DbSet<GoogleSignInChallenge> GoogleSignInChallenges => Set<GoogleSignInChallenge>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfiguration(new ApplicationUserConfiguration());
+        builder.ApplyConfiguration(new AdminAccountStatusAuditConfiguration());
         builder.ApplyConfiguration(new GoogleSignInChallengeConfiguration());
     }
 }
