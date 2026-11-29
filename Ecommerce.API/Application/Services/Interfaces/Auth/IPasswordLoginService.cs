@@ -18,8 +18,8 @@ public interface IPasswordLoginService
     /// </returns>
     /// <remarks>
     /// Infrastructure failures and cancellation propagate to the caller.
-    /// Supplier authentication must remain denied until authoritative Supplier
-    /// approval verification is available.
+    /// Supplier eligibility, including current approval status, is authoritatively
+    /// enforced by <see cref="IAuthSessionService"/> before session creation commits.
     /// </remarks>
     Task<PasswordLoginResult?> LoginAsync(
         LoginRequest request,

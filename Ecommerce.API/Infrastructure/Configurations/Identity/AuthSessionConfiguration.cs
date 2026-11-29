@@ -23,6 +23,10 @@ public sealed class AuthSessionConfiguration : IEntityTypeConfiguration<AuthSess
             .IsRequired()
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.Property(session => session.Role)
+            .HasMaxLength(16)
+            .IsRequired();
+
         builder.Property(session => session.CreatedAtUtc)
             .HasColumnType("datetime2")
             .IsRequired()

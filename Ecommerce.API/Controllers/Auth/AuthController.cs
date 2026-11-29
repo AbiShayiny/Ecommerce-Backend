@@ -1,5 +1,7 @@
 using Ecommerce_Backend.Application.DTOs.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Domain.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -197,10 +199,66 @@ public sealed class AuthController(
         return NoContent();
     }
 
+    [AllowAnonymous]
+    [HttpPost("register/buyer")]
+    [ProducesResponseType<RegistrationResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<RegistrationResponse>> RegisterBuyer(
+        [FromBody] RegisterBuyerRequest request,
+        [FromServices] IBuyerRegistrationService buyerRegistrationService,
+        CancellationToken cancellationToken)
+    {
+        BuyerRegistrationResult result;
+
+        try
+        {
+            result = await buyerRegistrationService.RegisterAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Buyer registration failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+
+            return Problem(
+                title: "Unable to complete buyer registration.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        return result.Status switch
+        {
+            BuyerRegistrationStatus.Succeeded => StatusCode(
+                StatusCodes.Status201Created,
+                new RegistrationResponse(
+                    result.UserId!.Value,
+                    UserRoles.Buyer,
+                    "Buyer registration completed successfully.")),
+            BuyerRegistrationStatus.DuplicateEmail => Problem(
+                title: "A user with this email address already exists.",
+                statusCode: StatusCodes.Status409Conflict),
+            BuyerRegistrationStatus.InvalidRequest => InvalidBuyerRegistrationProblem()
+        };
+    }
+
     private void WriteRefreshCookie(string refreshCredential, DateTimeOffset expiresAtUtc)
     {
         Response.Cookies.Append(
             RefreshCookieName, refreshCredential, CreateRefreshCookieOptions(expiresAtUtc));
+    }
+
+    private ActionResult<RegistrationResponse> InvalidBuyerRegistrationProblem()
+    {
+        ModelState.AddModelError(
+            "registration",
+            "The buyer registration request is invalid.");
+
+        return ValidationProblem(ModelState);
     }
 
     private static CookieOptions CreateRefreshCookieOptions(DateTimeOffset? expiresAtUtc = null) =>

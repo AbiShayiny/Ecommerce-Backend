@@ -7,8 +7,16 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Ecommerce_Backend.Application.Repositories.Implementations.Buyer;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Buyer;
+using Ecommerce_Backend.Application.Repositories.Implementations.Supplier;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
+using Ecommerce_Backend.Application.Services.Implementations.Buyer;
+using Ecommerce_Backend.Application.Services.Implementations.Supplier;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
+using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
 using Ecommerce_Backend.Domain.Constants;
@@ -215,6 +223,10 @@ namespace Ecommerce_Backend
             {
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
+                builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
+                builder.Services.AddScoped<IBuyerRegistrationService, BuyerRegistrationService>();
+                builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
+                builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();
                 builder.Services.AddHostedService<AuthSessionCleanupService>();
 
