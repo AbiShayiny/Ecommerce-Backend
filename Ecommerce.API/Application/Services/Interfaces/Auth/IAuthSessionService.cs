@@ -108,6 +108,7 @@ public sealed class AuthSessionCredentials
     public required Guid SessionId { get; init; }
     public required Guid UserId { get; init; }
     public required string Role { get; init; }
+    public required long TokenVersion { get; init; }
 
     /// <summary>
     /// The opaque credential for the HttpOnly cookie. Keep it out of response

@@ -15,6 +15,8 @@ public sealed class ApplicationDbContext
     {
     }
 
+    public DbSet<AdminAccountStatusAudit> AdminAccountStatusAudits => Set<AdminAccountStatusAudit>();
+
     public DbSet<GoogleSignInChallenge> GoogleSignInChallenges => Set<GoogleSignInChallenge>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
@@ -23,6 +25,7 @@ public sealed class ApplicationDbContext
     {
         base.OnModelCreating(builder);
         builder.ApplyConfiguration(new ApplicationUserConfiguration());
+        builder.ApplyConfiguration(new AdminAccountStatusAuditConfiguration());
         builder.ApplyConfiguration(new GoogleSignInChallengeConfiguration());
         builder.ApplyConfiguration(new AuthSessionConfiguration());
         builder.ApplyConfiguration(new AuthRefreshTokenConfiguration());
