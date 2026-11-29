@@ -1,3 +1,4 @@
+
 using System;
 using System.Net.Mail;
 using System.Threading;
@@ -41,6 +42,8 @@ public sealed class PasswordLoginService(
             return null;
         }
 
+        var tokenVersion = user.TokenVersion;
+
         var isLockedOut = await userManager.IsLockedOutAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -67,8 +70,6 @@ public sealed class PasswordLoginService(
             user, password, lockoutOnFailure: true);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Identity can change the tracked stamp during rehash even if its save
-        // loses a concurrency race. Never use the changed stamp as evidence.
         if (!result.Succeeded ||
             !string.Equals(authenticatedStamp, user.SecurityStamp, StringComparison.Ordinal))
         {
@@ -84,12 +85,20 @@ public sealed class PasswordLoginService(
             return null;
         }
 
-        var token = jwtTokenService.IssueAccessToken(session.UserId, session.Role, session.SessionId);
+        var token = jwtTokenService.IssueAccessToken(
+    session.UserId,
+    session.Role,
+    session.SessionId,
+    session.TokenVersion);
 
         return new PasswordLoginResult
         {
             Response = new LoginResponse(
-                session.UserId, session.Role, token.AccessToken, "Bearer", token.ExpiresInSeconds),
+                session.UserId,
+                session.Role,
+                token.AccessToken,
+                "Bearer",
+                token.ExpiresInSeconds),
             RefreshCredential = session.RefreshCredential,
             RefreshExpiresAtUtc = session.AbsoluteExpiresAtUtc
         };

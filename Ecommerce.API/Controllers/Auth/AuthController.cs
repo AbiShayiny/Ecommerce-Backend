@@ -126,7 +126,11 @@ public sealed class AuthController(
                 throw new InvalidOperationException("Refresh rotation returned an inconsistent result.");
             }
 
-            var token = jwtTokenService.IssueAccessToken(session.UserId, session.Role, session.SessionId);
+           var token = jwtTokenService.IssueAccessToken(
+    session.UserId,
+    session.Role,
+    session.SessionId,
+    session.TokenVersion);
             var response = new LoginResponse(
                 session.UserId, session.Role, token.AccessToken, "Bearer", token.ExpiresInSeconds);
 

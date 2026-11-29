@@ -9,6 +9,10 @@ public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Appl
     public void Configure(EntityTypeBuilder<ApplicationUser> builder)
     {
         builder.Property(user => user.IsActive).IsRequired();
+        builder.Property(user => user.TokenVersion).HasDefaultValue(0L);
+
+        builder.ToTable(table => table.HasCheckConstraint(
+            "CK_AspNetUsers_TokenVersion_Nonnegative", "[TokenVersion] >= 0"));
 
         builder.HasIndex(user => user.NormalizedEmail)
             .IsUnique()

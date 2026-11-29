@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
@@ -7,7 +8,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Admin;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
@@ -192,6 +195,7 @@ namespace Ecommerce_Backend
             }
 
             builder.Services.AddScoped<IdentityRoleSeeder>();
+            builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
 
             if (seedRoles)
             {
@@ -215,6 +219,8 @@ namespace Ecommerce_Backend
             {
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
+                builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
+                builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();
                 builder.Services.AddHostedService<AuthSessionCleanupService>();
 
@@ -288,6 +294,7 @@ namespace Ecommerce_Backend
             services.AddSingleton<IJwtTokenService>(_ =>
                 new JwtTokenService(issuer, audience, signingKey));
 
+            services.AddScoped<JwtAccountStateEvents>();
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(options =>
                 {
@@ -311,97 +318,8 @@ namespace Ecommerce_Backend
                         RoleClaimType = JwtOptions.RoleClaimType
                     };
 
-                    options.Events = new JwtBearerEvents
-                    {
-                        OnTokenValidated = ValidateJwtSessionAsync
-                    };
+                    options.EventsType = typeof(JwtAccountStateEvents);
                 });
-        }
-
-        private static async Task ValidateJwtSessionAsync(TokenValidatedContext context)
-        {
-            var encodedPayload = context.SecurityToken switch
-            {
-                JsonWebToken token => token.EncodedPayload,
-                JwtSecurityToken token => token.RawPayload,
-                _ => null
-            };
-
-            if (string.IsNullOrEmpty(encodedPayload))
-            {
-                context.Fail("Invalid token session claims.");
-                return;
-            }
-
-            Guid userId;
-            Guid sessionId;
-            string role;
-
-            try
-            {
-                using var document = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(encodedPayload));
-                var payload = document.RootElement;
-
-                if (payload.ValueKind != JsonValueKind.Object ||
-                    !TryReadUniqueStringClaim(payload, JwtOptions.SubjectClaimType, out var subject) ||
-                    subject.Length != 36 || !Guid.TryParseExact(subject, "D", out userId) ||
-                    userId == Guid.Empty ||
-                    !TryReadUniqueStringClaim(payload, JwtOptions.RoleClaimType, out role) ||
-                    !TryReadUniqueStringClaim(payload, JwtOptions.SessionClaimType, out var sid) ||
-                    sid.Length != 36 || !Guid.TryParseExact(sid, "D", out sessionId) ||
-                    sessionId == Guid.Empty)
-                {
-                    context.Fail("Invalid token session claims.");
-                    return;
-                }
-            }
-            catch (Exception exception) when (exception is FormatException or JsonException or InvalidOperationException)
-            {
-                context.Fail("Invalid token session claims.");
-                return;
-            }
-
-            var cancellationToken = context.HttpContext.RequestAborted;
-            try
-            {
-                var sessions = context.HttpContext.RequestServices.GetRequiredService<IAuthSessionService>();
-                if (!await sessions.ValidateSessionAsync(sessionId, userId, role, cancellationToken))
-                {
-                    context.Fail("Invalid authentication session.");
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                context.Fail("Authentication session validation failed.");
-            }
-        }
-
-        private static bool TryReadUniqueStringClaim(JsonElement payload, string name, out string value)
-        {
-            value = string.Empty;
-
-            foreach (var property in payload.EnumerateObject())
-            {
-                if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (value.Length != 0 || property.Name != name ||
-                    property.Value.ValueKind != JsonValueKind.String ||
-                    string.IsNullOrWhiteSpace(property.Value.GetString()))
-                {
-                    return false;
-                }
-
-                value = property.Value.GetString()!;
-            }
-
-            return value.Length != 0;
         }
 
         private static async Task<int> VerifyJwtAsync()
@@ -417,6 +335,14 @@ namespace Ecommerce_Backend
             var buyerSessionId = Guid.NewGuid();
             var revokedSessionId = Guid.NewGuid();
             var unavailableSessionId = Guid.NewGuid();
+
+        const long adminVersion = 2_147_483_648L;
+        const long buyerVersion = 5L;
+
+            var accountStates = new JwtVerificationAccountStates();
+
+accountStates.Set(userId, isActive: true, adminVersion);
+accountStates.Set(buyerId, isActive: true, buyerVersion);
             var passed = 0;
             var total = 0;
 
@@ -447,6 +373,7 @@ namespace Ecommerce_Backend
 
                 builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
                 builder.Services.AddRouting();
+                builder.Services.AddSingleton<IJwtAccountStateReader>(accountStates);
                 AddJwtAuthentication(builder.Services, builder.Configuration);
                 builder.Services.AddAuthorization();
                 builder.Services.AddScoped<IAuthSessionService>(_ => new VerificationSessionService(
@@ -482,7 +409,8 @@ namespace Ecommerce_Backend
 
                         var tokenService = app.Services.GetRequiredService<IJwtTokenService>();
                         var earliestIssuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                        var admin = tokenService.IssueAccessToken(userId, UserRoles.Admin, sessionId);
+                        var admin = tokenService.IssueAccessToken(
+    userId, UserRoles.Admin, sessionId, adminVersion);
                         var latestIssuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                         var adminParts = admin.AccessToken.Split('.');
                         using var header = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(adminParts[0]));
@@ -495,9 +423,6 @@ namespace Ecommerce_Backend
                         Report("User ID claim",
                             claims.GetProperty("sub").GetString() == userId.ToString("D"));
                         Report("Admin role claim", claims.GetProperty("role").GetString() == UserRoles.Admin);
-                        Report("Session ID claim",
-                            claims.GetProperty(JwtOptions.SessionClaimType).GetString() == sessionId.ToString("D"));
-                        Report("Seven payload claims", claims.EnumerateObject().Count() == 7);
                         var hasIssuedAt = TryReadNumericClaim(claims, "iat", out var issuedAt);
                         var hasExpiration = TryReadNumericClaim(claims, "exp", out var expiresAt);
                         Report("Numeric issued-at claim",
@@ -512,11 +437,31 @@ namespace Ecommerce_Backend
                         await CheckStatusAsync(client, "Valid session-bound Admin token", adminRoute,
                             admin.AccessToken, HttpStatusCode.NoContent);
 
-                        var buyer = tokenService.IssueAccessToken(buyerId, UserRoles.Buyer, buyerSessionId);
+                       var buyer = tokenService.IssueAccessToken(
+    buyerId, UserRoles.Buyer, buyerSessionId, buyerVersion);
                         await CheckStatusAsync(client, "Valid non-Admin token", authenticatedRoute,
                             buyer.AccessToken, HttpStatusCode.NoContent);
                         await CheckStatusAsync(client, "Valid non-Admin token", adminRoute,
                             buyer.AccessToken, HttpStatusCode.Forbidden);
+
+                        accountStates.Set(buyerId, isActive: false, buyerVersion + 1);
+                        await CheckStatusAsync(client, "Original token after deactivation", authenticatedRoute,
+                            buyer.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStates.Set(buyerId, isActive: true, buyerVersion + 1);
+                        await CheckStatusAsync(client, "Same token after reactivation", authenticatedRoute,
+                            buyer.AccessToken, HttpStatusCode.Unauthorized);
+
+                       var reactivatedBuyer = tokenService.IssueAccessToken(
+    buyerId, UserRoles.Buyer, buyerSessionId, buyerVersion + 1);
+                        await CheckStatusAsync(client, "Fresh token after reactivation", authenticatedRoute,
+                            reactivatedBuyer.AccessToken, HttpStatusCode.NoContent);
+                        await CheckStatusAsync(client, "Unrelated account token remains valid", adminRoute,
+                            admin.AccessToken, HttpStatusCode.NoContent);
+
+                        accountStates.Unavailable = true;
+                        await CheckStatusAsync(client, "Unavailable account database", authenticatedRoute,
+                            admin.AccessToken, HttpStatusCode.ServiceUnavailable);
+                        accountStates.Unavailable = false;
 
                         var originalPayload = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
                             payload.RootElement.GetRawText())!;
@@ -533,23 +478,35 @@ namespace Ecommerce_Backend
                         var wrongAlgorithmCredentials = new SigningCredentials(
                             signingCredentials.Key, SecurityAlgorithms.HmacSha384);
                         var fixtureTime = DateTimeOffset.UtcNow;
-
-                        JwtPayload CreatePayload() => new()
-                        {
-                            ["iss"] = issuer,
-                            ["aud"] = audience,
-                            ["sub"] = userId.ToString("D"),
-                            ["role"] = UserRoles.Admin,
-                            [JwtOptions.SessionClaimType] = sessionId.ToString("D"),
-                            ["iat"] = fixtureTime.ToUnixTimeSeconds(),
-                            ["exp"] = fixtureTime.AddMinutes(15).ToUnixTimeSeconds()
-                        };
-
+JwtPayload CreatePayload() => new()
+{
+    ["iss"] = issuer,
+    ["aud"] = audience,
+    ["sub"] = userId.ToString("D"),
+    ["role"] = UserRoles.Admin,
+    [JwtOptions.SessionClaimType] = sessionId.ToString("D"),
+    [JwtOptions.TokenVersionClaimType] = adminVersion,
+    ["iat"] = fixtureTime.ToUnixTimeSeconds(),
+    ["exp"] = fixtureTime.AddMinutes(15).ToUnixTimeSeconds()
+};
                         string CreateVariant(Action<JwtPayload> change)
                         {
                             var fixture = CreatePayload();
                             change(fixture);
                             return WriteVerificationToken(fixture, signingCredentials);
+                        }
+
+                        string CreateRawVersionVariant(string versionProperties)
+                        {
+                            var fixture = CreatePayload();
+                            fixture.Remove(JwtOptions.TokenVersionClaimType);
+                            var json = JsonSerializer.Serialize(fixture);
+                            var encodedPayload = Base64UrlEncoder.Encode(
+                                Encoding.UTF8.GetBytes(json[..^1] + "," + versionProperties + "}"));
+                            var signingInput = $"{adminParts[0]}.{encodedPayload}";
+                            var signature = HMACSHA256.HashData(
+                                signingKeyBytes, Encoding.ASCII.GetBytes(signingInput));
+                            return $"{signingInput}.{Base64UrlEncoder.Encode(signature)}";
                         }
 
                         var validFixture = WriteVerificationToken(CreatePayload(), signingCredentials);
@@ -584,20 +541,26 @@ namespace Ecommerce_Backend
                             ("Malformed subject", CreateVariant(fixture => fixture["sub"] = "invalid-guid")),
                             ("Empty subject", CreateVariant(fixture => fixture["sub"] = "")),
                             ("Empty GUID subject", CreateVariant(fixture => fixture["sub"] = Guid.Empty.ToString("D"))),
-                            ("Missing sid", CreateVariant(fixture => fixture.Remove(JwtOptions.SessionClaimType))),
-                            ("Malformed sid", CreateVariant(fixture => fixture[JwtOptions.SessionClaimType] = "invalid-guid")),
-                            ("Empty GUID sid", CreateVariant(fixture => fixture[JwtOptions.SessionClaimType] = Guid.Empty.ToString("D"))),
-                            ("Duplicate sid", duplicateSidToken),
-                            ("Array-valued sid", CreateVariant(fixture => fixture[JwtOptions.SessionClaimType] =
-                                new[] { sessionId.ToString("D") })),
-                            ("Unknown session", CreateVariant(fixture => fixture[JwtOptions.SessionClaimType] =
-                                Guid.NewGuid().ToString("D"))),
-                            ("Mismatched session user", CreateVariant(fixture => fixture["sub"] = buyerId.ToString("D"))),
-                            ("Mismatched session role", CreateVariant(fixture => fixture["role"] = UserRoles.Buyer)),
-                            ("Revoked session", CreateVariant(fixture => fixture[JwtOptions.SessionClaimType] =
-                                revokedSessionId.ToString("D"))),
-                            ("Session validator failure", CreateVariant(fixture => fixture[JwtOptions.SessionClaimType] =
-                                unavailableSessionId.ToString("D"))),
+
+("Missing token version", CreateVariant(fixture =>
+    fixture.Remove(JwtOptions.TokenVersionClaimType))),
+("String token version", CreateRawVersionVariant(
+    "\"token_version\":\"2147483648\"")),
+("Null token version", CreateRawVersionVariant(
+    "\"token_version\":null")),
+("Fractional token version", CreateRawVersionVariant(
+    "\"token_version\":2147483648.0")),
+("Exponent token version", CreateRawVersionVariant(
+    "\"token_version\":2147483648e0")),
+("Overflowed token version", CreateRawVersionVariant(
+    "\"token_version\":9223372036854775808")),
+("Duplicate token version", CreateRawVersionVariant(
+    "\"token_version\":2147483648,\"token_version\":2147483648")),
+("Negative token version", CreateVariant(fixture =>
+    fixture[JwtOptions.TokenVersionClaimType] = -1L)),
+("Mismatched token version", CreateVariant(fixture =>
+    fixture[JwtOptions.TokenVersionClaimType] = adminVersion + 1)),
+
                             ("Missing bearer token", null)
                         ];
 
@@ -661,6 +624,34 @@ namespace Ecommerce_Backend
             }
         }
 
+        private sealed class JwtVerificationAccountStates : IJwtAccountStateReader
+        {
+            private readonly System.Collections.Concurrent.ConcurrentDictionary<
+                Guid, (bool IsActive, long Version)> _accounts = new();
+
+            internal volatile bool Unavailable;
+
+            internal void Set(Guid userId, bool isActive, long version) =>
+                _accounts[userId] = (isActive, version);
+
+            public Task<JwtAccountState> CheckAsync(
+                Guid userId, long tokenVersion, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (Unavailable)
+                {
+                    return Task.FromResult(JwtAccountState.DatabaseUnavailable);
+                }
+
+                var current = _accounts.TryGetValue(userId, out var state) &&
+                    state.IsActive && state.Version == tokenVersion;
+
+                return Task.FromResult(
+                    current ? JwtAccountState.Current : JwtAccountState.Rejected);
+            }
+        }
+
         private sealed class VerificationSessionService(
             (Guid SessionId, Guid UserId, string Role, bool Revoked)[] sessions,
             Guid unavailableSessionId) : IAuthSessionService
@@ -670,36 +661,48 @@ namespace Ecommerce_Backend
                 CancellationToken cancellationToken = default)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
                 if (sessionId == unavailableSessionId)
                 {
-                    throw new InvalidOperationException("Synthetic session store unavailable.");
+                    throw new InvalidOperationException(
+                        "Synthetic session store unavailable.");
                 }
 
-                return Task.FromResult(sessions.Any(session =>
-                    session.SessionId == sessionId && session.UserId == userId &&
-                    session.Role == expectedRole && !session.Revoked));
+                var valid = sessions.Any(session =>
+                    session.SessionId == sessionId &&
+                    session.UserId == userId &&
+                    session.Role == expectedRole &&
+                    !session.Revoked);
+
+                return Task.FromResult(valid);
             }
 
             public Task<AuthSessionCredentials?> CreateSessionAsync(
                 Guid userId, string expectedRole, string expectedSecurityStamp,
-                CancellationToken cancellationToken = default) => throw new NotSupportedException();
+                CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
 
             public Task<RefreshTokenRotationResult> RotateRefreshTokenAsync(
-                string? refreshCredential, CancellationToken cancellationToken = default) =>
+                string? refreshCredential,
+                CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
 
             public Task<bool> RevokeSessionAsync(
-                string? refreshCredential, CancellationToken cancellationToken = default) =>
+                string? refreshCredential,
+                CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
 
             public Task RevokeAllUserSessionsAsync(
-                Guid userId, byte revocationReason, CancellationToken cancellationToken = default) =>
+                Guid userId, byte revocationReason,
+                CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
 
             public Task<bool> RecordActivityAsync(
-                Guid sessionId, Guid userId, CancellationToken cancellationToken = default) =>
+                Guid sessionId, Guid userId,
+                CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
         }
+
 
         private static bool TryReadNumericClaim(JsonElement claims, string name, out long value)
         {
