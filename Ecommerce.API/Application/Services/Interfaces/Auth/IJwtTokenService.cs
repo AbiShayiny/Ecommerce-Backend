@@ -6,9 +6,9 @@ public interface IJwtTokenService
 {
     /// <summary>
     /// Issues an access token for an authenticated local user and their single
-    /// supported Identity role after any required database transaction has committed.
+    /// supported Identity role and session after the session transaction has committed.
     /// </summary>
-    AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role);
+    AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role, Guid sessionId);
 }
 
 public sealed class AccessTokenIssuanceResult

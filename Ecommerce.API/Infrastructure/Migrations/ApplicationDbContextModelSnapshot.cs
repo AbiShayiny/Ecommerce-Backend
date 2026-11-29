@@ -93,6 +93,72 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.AuthRefreshToken", b =>
+                {
+                    b.Property<byte[]>("TokenHash")
+                        .HasColumnType("binary(32)");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("IssuedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TokenHash");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("IX_AuthRefreshTokens_SessionId");
+
+                    b.HasIndex(new[] { "SessionId" }, "UX_AuthRefreshTokens_UnconsumedSession")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AuthRefreshTokens_UnconsumedSession")
+                        .HasFilter("[ConsumedAtUtc] IS NULL");
+
+                    b.ToTable("AuthRefreshTokens", "dbo");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.AuthSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AbsoluteExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("IdleExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastActivityAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte?>("RevocationReason")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AbsoluteExpiresAtUtc");
+
+                    b.HasIndex("IdleExpiresAtUtc");
+
+                    b.HasIndex("RevokedAtUtc");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("AuthSessions", "dbo");
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.GoogleSignInChallenge", b =>
                 {
                     b.Property<byte[]>("NonceHash")
@@ -241,6 +307,24 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.AuthRefreshToken", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Infrastructure.Data.AuthSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.AuthSession", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

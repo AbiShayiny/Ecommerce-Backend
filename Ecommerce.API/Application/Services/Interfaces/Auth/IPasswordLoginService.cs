@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Ecommerce_Backend.Application.DTOs.Auth;
@@ -11,7 +12,8 @@ public interface IPasswordLoginService
     /// Buyer password login is not supported.
     /// </summary>
     /// <returns>
-    /// A <see cref="LoginResponse"/> on successful authentication, or
+    /// A <see cref="PasswordLoginResult"/> after successful authentication and
+    /// session commit, or
     /// <see langword="null"/> for an expected authentication denial.
     /// </returns>
     /// <remarks>
@@ -19,7 +21,20 @@ public interface IPasswordLoginService
     /// Supplier authentication must remain denied until authoritative Supplier
     /// approval verification is available.
     /// </remarks>
-    Task<LoginResponse?> LoginAsync(
+    Task<PasswordLoginResult?> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken = default);
+}
+
+public sealed class PasswordLoginResult
+{
+    public required LoginResponse Response { get; init; }
+
+    /// <summary>
+    /// The refresh credential for the HttpOnly cookie. Never serialize it into
+    /// an API response body or write it to logs.
+    /// </summary>
+    public required string RefreshCredential { get; init; }
+
+    public required DateTimeOffset RefreshExpiresAtUtc { get; init; }
 }
