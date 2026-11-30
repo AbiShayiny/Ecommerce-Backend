@@ -1,3 +1,4 @@
+
 using System;
 using System.Net.Mail;
 using System.Threading;
@@ -13,9 +14,10 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Auth;
 public sealed class PasswordLoginService(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
-    IJwtTokenService jwtTokenService) : IPasswordLoginService
+    IJwtTokenService jwtTokenService,
+    IAuthSessionService authSessionService) : IPasswordLoginService
 {
-    public async Task<LoginResponse?> LoginAsync(
+    public async Task<PasswordLoginResult?> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -40,6 +42,8 @@ public sealed class PasswordLoginService(
             return null;
         }
 
+        var tokenVersion = user.TokenVersion;
+
         var isLockedOut = await userManager.IsLockedOutAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -56,22 +60,47 @@ public sealed class PasswordLoginService(
             return null;
         }
 
-        var result = await signInManager.CheckPasswordSignInAsync(
-            user, password, lockoutOnFailure: true);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (!result.Succeeded)
+        var authenticatedStamp = user.SecurityStamp;
+        if (string.IsNullOrWhiteSpace(authenticatedStamp))
         {
             return null;
         }
 
-        var token = jwtTokenService.IssueAccessToken(user.Id, UserRoles.Admin);
+        var result = await signInManager.CheckPasswordSignInAsync(
+            user, password, lockoutOnFailure: true);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return new LoginResponse(
-            user.Id,
-            UserRoles.Admin,
-            token.AccessToken,
-            "Bearer",
-            token.ExpiresInSeconds);
+        if (!result.Succeeded ||
+            !string.Equals(authenticatedStamp, user.SecurityStamp, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var session = await authSessionService.CreateSessionAsync(
+            user.Id, UserRoles.Admin, authenticatedStamp, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (session is null)
+        {
+            return null;
+        }
+
+        var token = jwtTokenService.IssueAccessToken(
+    session.UserId,
+    session.Role,
+    session.SessionId,
+    session.TokenVersion);
+
+        return new PasswordLoginResult
+        {
+            Response = new LoginResponse(
+                session.UserId,
+                session.Role,
+                token.AccessToken,
+                "Bearer",
+                token.ExpiresInSeconds),
+            RefreshCredential = session.RefreshCredential,
+            RefreshExpiresAtUtc = session.AbsoluteExpiresAtUtc
+        };
     }
 }

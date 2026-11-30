@@ -1,12 +1,16 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Mail;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Admin;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
@@ -20,7 +24,12 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Ecommerce_Backend.Application.Repositories.Implementations.Category;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Category;
+using Ecommerce_Backend.Application.Services.Implementations.Category;
+using Ecommerce_Backend.Application.Services.Interfaces.Category;
 
 namespace Ecommerce_Backend
 {
@@ -29,10 +38,23 @@ namespace Ecommerce_Backend
         private const string SeedRolesCommand = "--seed-roles";
         private const string SeedAdminCommand = "--seed-admin";
         private const string ResetAdminPasswordCommand = "--reset-admin-password";
+        private const string VerifyAdminPasswordCommand = "--verify-admin-password";
         private const string VerifyJwtCommand = "--verify-jwt";
 
         public static async Task<int> Main(string[] args)
         {
+            if (Array.IndexOf(args, VerifyAdminPasswordCommand) >= 0)
+            {
+                if (args is not [VerifyAdminPasswordCommand] || !IsDevelopmentInvocation())
+                {
+                    Console.Error.WriteLine(
+                        "Admin password verification requires Development and --verify-admin-password as the sole argument.");
+                    return 2;
+                }
+
+                return await VerifyAdminPasswordAsync();
+            }
+
             if (Array.IndexOf(args, ResetAdminPasswordCommand) >= 0)
             {
                 if (args is not [ResetAdminPasswordCommand] || !IsDevelopmentInvocation())
@@ -97,6 +119,19 @@ namespace Ecommerce_Backend
                 app.UseSwaggerUI();
             }
 
+            app.Use(async (context, next) =>
+            {
+                if (!context.Request.IsHttps && HttpMethods.IsPost(context.Request.Method) &&
+                    (context.Request.Path == "/api/auth/refresh" ||
+                     context.Request.Path == "/api/auth/refresh/" ||
+                     context.Request.Path == "/api/auth/logout" ||
+                     context.Request.Path == "/api/auth/logout/"))
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                }
+
+                await next(context);
+            });
             app.UseHttpsRedirection();
             app.UseRouting();
             app.UseRateLimiter();
@@ -164,10 +199,18 @@ namespace Ecommerce_Backend
             }
 
             builder.Services.AddScoped<IdentityRoleSeeder>();
+            builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
 
             if (seedRoles)
             {
                 builder.Services.AddScoped<IdentityAdminSeeder>();
+            }
+
+            if (!seedRoles || resetAdminPassword)
+            {
+                builder.Services.AddScoped<AuthSessionService>();
+                builder.Services.AddScoped<IAuthSessionService>(provider =>
+                    provider.GetRequiredService<AuthSessionService>());
             }
 
             AddJwtAuthentication(builder.Services, builder.Configuration);
@@ -180,7 +223,12 @@ namespace Ecommerce_Backend
             {
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
+                builder.Services.AddScoped<ICategoryRepository, CategoryRepository>();
+                builder.Services.AddScoped<ICategoryService, CategoryService>();
+                builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
+                builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();
+                builder.Services.AddHostedService<AuthSessionCleanupService>();
 
                 builder.Services.AddRateLimiter(options =>
                 {
@@ -195,6 +243,10 @@ namespace Ecommerce_Backend
                         context => CreateIpRateLimitPartition(context, permitLimit: 10));
                     options.AddPolicy(AuthController.PasswordLoginRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
+                    options.AddPolicy(AuthController.RefreshTokenRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 20));
+                    options.AddPolicy(AuthController.LogoutRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 10));
                 });
             }
 
@@ -248,6 +300,7 @@ namespace Ecommerce_Backend
             services.AddSingleton<IJwtTokenService>(_ =>
                 new JwtTokenService(issuer, audience, signingKey));
 
+            services.AddScoped<JwtAccountStateEvents>();
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(options =>
                 {
@@ -271,21 +324,7 @@ namespace Ecommerce_Backend
                         RoleClaimType = JwtOptions.RoleClaimType
                     };
 
-                    options.Events = new JwtBearerEvents
-                    {
-                        OnTokenValidated = context =>
-                        {
-                            var subject = context.Principal?
-                                .FindFirst(JwtOptions.SubjectClaimType)?.Value;
-
-                            if (!Guid.TryParse(subject, out var userId) || userId == Guid.Empty)
-                            {
-                                context.Fail("The token subject must be a valid user ID.");
-                            }
-
-                            return Task.CompletedTask;
-                        }
-                    };
+                    options.EventsType = typeof(JwtAccountStateEvents);
                 });
         }
 
@@ -297,6 +336,19 @@ namespace Ecommerce_Backend
             const string adminRoute = "/admin";
             var signingKeyBytes = RandomNumberGenerator.GetBytes(64);
             var userId = Guid.NewGuid();
+            var sessionId = Guid.NewGuid();
+            var buyerId = Guid.NewGuid();
+            var buyerSessionId = Guid.NewGuid();
+            var revokedSessionId = Guid.NewGuid();
+            var unavailableSessionId = Guid.NewGuid();
+
+        const long adminVersion = 2_147_483_648L;
+        const long buyerVersion = 5L;
+
+            var accountStates = new JwtVerificationAccountStates();
+
+accountStates.Set(userId, isActive: true, adminVersion);
+accountStates.Set(buyerId, isActive: true, buyerVersion);
             var passed = 0;
             var total = 0;
 
@@ -327,8 +379,15 @@ namespace Ecommerce_Backend
 
                 builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
                 builder.Services.AddRouting();
+                builder.Services.AddSingleton<IJwtAccountStateReader>(accountStates);
                 AddJwtAuthentication(builder.Services, builder.Configuration);
                 builder.Services.AddAuthorization();
+                builder.Services.AddScoped<IAuthSessionService>(_ => new VerificationSessionService(
+                    [
+                        (sessionId, userId, UserRoles.Admin, false),
+                        (buyerSessionId, buyerId, UserRoles.Buyer, false),
+                        (revokedSessionId, userId, UserRoles.Admin, true)
+                    ], unavailableSessionId));
 
                 await using (var app = builder.Build())
                 {
@@ -356,7 +415,8 @@ namespace Ecommerce_Backend
 
                         var tokenService = app.Services.GetRequiredService<IJwtTokenService>();
                         var earliestIssuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                        var admin = tokenService.IssueAccessToken(userId, UserRoles.Admin);
+                        var admin = tokenService.IssueAccessToken(
+    userId, UserRoles.Admin, sessionId, adminVersion);
                         var latestIssuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                         var adminParts = admin.AccessToken.Split('.');
                         using var header = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(adminParts[0]));
@@ -378,16 +438,36 @@ namespace Ecommerce_Backend
                             hasIssuedAt && hasExpiration && expiresAt - issuedAt == 900 &&
                             admin.ExpiresInSeconds == 900);
 
-                        await CheckStatusAsync(client, "Valid Admin token", authenticatedRoute,
+                        await CheckStatusAsync(client, "Valid session-bound Admin token", authenticatedRoute,
                             admin.AccessToken, HttpStatusCode.NoContent);
-                        await CheckStatusAsync(client, "Valid Admin token", adminRoute,
+                        await CheckStatusAsync(client, "Valid session-bound Admin token", adminRoute,
                             admin.AccessToken, HttpStatusCode.NoContent);
 
-                        var buyer = tokenService.IssueAccessToken(Guid.NewGuid(), UserRoles.Buyer);
+                       var buyer = tokenService.IssueAccessToken(
+    buyerId, UserRoles.Buyer, buyerSessionId, buyerVersion);
                         await CheckStatusAsync(client, "Valid non-Admin token", authenticatedRoute,
                             buyer.AccessToken, HttpStatusCode.NoContent);
                         await CheckStatusAsync(client, "Valid non-Admin token", adminRoute,
                             buyer.AccessToken, HttpStatusCode.Forbidden);
+
+                        accountStates.Set(buyerId, isActive: false, buyerVersion + 1);
+                        await CheckStatusAsync(client, "Original token after deactivation", authenticatedRoute,
+                            buyer.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStates.Set(buyerId, isActive: true, buyerVersion + 1);
+                        await CheckStatusAsync(client, "Same token after reactivation", authenticatedRoute,
+                            buyer.AccessToken, HttpStatusCode.Unauthorized);
+
+                       var reactivatedBuyer = tokenService.IssueAccessToken(
+    buyerId, UserRoles.Buyer, buyerSessionId, buyerVersion + 1);
+                        await CheckStatusAsync(client, "Fresh token after reactivation", authenticatedRoute,
+                            reactivatedBuyer.AccessToken, HttpStatusCode.NoContent);
+                        await CheckStatusAsync(client, "Unrelated account token remains valid", adminRoute,
+                            admin.AccessToken, HttpStatusCode.NoContent);
+
+                        accountStates.Unavailable = true;
+                        await CheckStatusAsync(client, "Unavailable account database", authenticatedRoute,
+                            admin.AccessToken, HttpStatusCode.ServiceUnavailable);
+                        accountStates.Unavailable = false;
 
                         var originalPayload = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
                             payload.RootElement.GetRawText())!;
@@ -404,17 +484,17 @@ namespace Ecommerce_Backend
                         var wrongAlgorithmCredentials = new SigningCredentials(
                             signingCredentials.Key, SecurityAlgorithms.HmacSha384);
                         var fixtureTime = DateTimeOffset.UtcNow;
-
-                        JwtPayload CreatePayload() => new()
-                        {
-                            ["iss"] = issuer,
-                            ["aud"] = audience,
-                            ["sub"] = userId.ToString("D"),
-                            ["role"] = UserRoles.Admin,
-                            ["iat"] = fixtureTime.ToUnixTimeSeconds(),
-                            ["exp"] = fixtureTime.AddMinutes(15).ToUnixTimeSeconds()
-                        };
-
+JwtPayload CreatePayload() => new()
+{
+    ["iss"] = issuer,
+    ["aud"] = audience,
+    ["sub"] = userId.ToString("D"),
+    ["role"] = UserRoles.Admin,
+    [JwtOptions.SessionClaimType] = sessionId.ToString("D"),
+    [JwtOptions.TokenVersionClaimType] = adminVersion,
+    ["iat"] = fixtureTime.ToUnixTimeSeconds(),
+    ["exp"] = fixtureTime.AddMinutes(15).ToUnixTimeSeconds()
+};
                         string CreateVariant(Action<JwtPayload> change)
                         {
                             var fixture = CreatePayload();
@@ -422,9 +502,31 @@ namespace Ecommerce_Backend
                             return WriteVerificationToken(fixture, signingCredentials);
                         }
 
+                        string CreateRawVersionVariant(string versionProperties)
+                        {
+                            var fixture = CreatePayload();
+                            fixture.Remove(JwtOptions.TokenVersionClaimType);
+                            var json = JsonSerializer.Serialize(fixture);
+                            var encodedPayload = Base64UrlEncoder.Encode(
+                                Encoding.UTF8.GetBytes(json[..^1] + "," + versionProperties + "}"));
+                            var signingInput = $"{adminParts[0]}.{encodedPayload}";
+                            var signature = HMACSHA256.HashData(
+                                signingKeyBytes, Encoding.ASCII.GetBytes(signingInput));
+                            return $"{signingInput}.{Base64UrlEncoder.Encode(signature)}";
+                        }
+
                         var validFixture = WriteVerificationToken(CreatePayload(), signingCredentials);
                         await CheckStatusAsync(client, "Valid signed fixture", adminRoute,
                             validFixture, HttpStatusCode.NoContent);
+
+                        // Sign raw JSON so the duplicate property survives serialization.
+                        var duplicateSidPayload = payload.RootElement.GetRawText()[..^1] +
+                            $",\"sid\":\"{sessionId:D}\"}}";
+                        var duplicateSidInput = $"{adminParts[0]}." +
+                            Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(duplicateSidPayload));
+                        var duplicateSidSignature = HMACSHA256.HashData(
+                            signingKeyBytes, Encoding.ASCII.GetBytes(duplicateSidInput));
+                        var duplicateSidToken = $"{duplicateSidInput}.{Base64UrlEncoder.Encode(duplicateSidSignature)}";
 
                         var expiredAt = fixtureTime - JwtOptions.ClockSkew - TimeSpan.FromMinutes(1);
                         (string Name, string? Token)[] rejectionCases =
@@ -445,6 +547,26 @@ namespace Ecommerce_Backend
                             ("Malformed subject", CreateVariant(fixture => fixture["sub"] = "invalid-guid")),
                             ("Empty subject", CreateVariant(fixture => fixture["sub"] = "")),
                             ("Empty GUID subject", CreateVariant(fixture => fixture["sub"] = Guid.Empty.ToString("D"))),
+
+("Missing token version", CreateVariant(fixture =>
+    fixture.Remove(JwtOptions.TokenVersionClaimType))),
+("String token version", CreateRawVersionVariant(
+    "\"token_version\":\"2147483648\"")),
+("Null token version", CreateRawVersionVariant(
+    "\"token_version\":null")),
+("Fractional token version", CreateRawVersionVariant(
+    "\"token_version\":2147483648.0")),
+("Exponent token version", CreateRawVersionVariant(
+    "\"token_version\":2147483648e0")),
+("Overflowed token version", CreateRawVersionVariant(
+    "\"token_version\":9223372036854775808")),
+("Duplicate token version", CreateRawVersionVariant(
+    "\"token_version\":2147483648,\"token_version\":2147483648")),
+("Negative token version", CreateVariant(fixture =>
+    fixture[JwtOptions.TokenVersionClaimType] = -1L)),
+("Mismatched token version", CreateVariant(fixture =>
+    fixture[JwtOptions.TokenVersionClaimType] = adminVersion + 1)),
+
                             ("Missing bearer token", null)
                         ];
 
@@ -508,6 +630,86 @@ namespace Ecommerce_Backend
             }
         }
 
+        private sealed class JwtVerificationAccountStates : IJwtAccountStateReader
+        {
+            private readonly System.Collections.Concurrent.ConcurrentDictionary<
+                Guid, (bool IsActive, long Version)> _accounts = new();
+
+            internal volatile bool Unavailable;
+
+            internal void Set(Guid userId, bool isActive, long version) =>
+                _accounts[userId] = (isActive, version);
+
+            public Task<JwtAccountState> CheckAsync(
+                Guid userId, long tokenVersion, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (Unavailable)
+                {
+                    return Task.FromResult(JwtAccountState.DatabaseUnavailable);
+                }
+
+                var current = _accounts.TryGetValue(userId, out var state) &&
+                    state.IsActive && state.Version == tokenVersion;
+
+                return Task.FromResult(
+                    current ? JwtAccountState.Current : JwtAccountState.Rejected);
+            }
+        }
+
+        private sealed class VerificationSessionService(
+            (Guid SessionId, Guid UserId, string Role, bool Revoked)[] sessions,
+            Guid unavailableSessionId) : IAuthSessionService
+        {
+            public Task<bool> ValidateSessionAsync(
+                Guid sessionId, Guid userId, string expectedRole,
+                CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (sessionId == unavailableSessionId)
+                {
+                    throw new InvalidOperationException(
+                        "Synthetic session store unavailable.");
+                }
+
+                var valid = sessions.Any(session =>
+                    session.SessionId == sessionId &&
+                    session.UserId == userId &&
+                    session.Role == expectedRole &&
+                    !session.Revoked);
+
+                return Task.FromResult(valid);
+            }
+
+            public Task<AuthSessionCredentials?> CreateSessionAsync(
+                Guid userId, string expectedRole, string expectedSecurityStamp,
+                CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public Task<RefreshTokenRotationResult> RotateRefreshTokenAsync(
+                string? refreshCredential,
+                CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public Task<bool> RevokeSessionAsync(
+                string? refreshCredential,
+                CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public Task RevokeAllUserSessionsAsync(
+                Guid userId, byte revocationReason,
+                CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public Task<bool> RecordActivityAsync(
+                Guid sessionId, Guid userId,
+                CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+        }
+
+
         private static bool TryReadNumericClaim(JsonElement claims, string name, out long value)
         {
             value = 0;
@@ -543,6 +745,90 @@ namespace Ecommerce_Backend
                     QueueLimit = 0,
                     AutoReplenishment = true
                 });
+        }
+
+        private static async Task<int> VerifyAdminPasswordAsync()
+        {
+            if (Console.IsInputRedirected || Console.IsOutputRedirected)
+            {
+                Console.Error.WriteLine("Admin password verification requires an interactive terminal.");
+                return 2;
+            }
+
+            using var cancellation = new CancellationTokenSource();
+            var cancellationToken = cancellation.Token;
+            ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+            Console.CancelKeyPress += cancelHandler;
+
+            try
+            {
+                var email = (await ReadProvisioningInputAsync(
+                    "Admin email: ", 256, mask: false, cancellationToken: cancellationToken))?.Trim();
+
+                if (string.IsNullOrEmpty(email) ||
+                    !MailAddress.TryCreate(email, out var address) ||
+                    !string.Equals(email, address.Address, StringComparison.Ordinal))
+                {
+                    Console.Error.WriteLine("Enter a valid email address.");
+                    return 2;
+                }
+
+                var password = await ReadProvisioningInputAsync(
+                    "Admin password: ", IdentityAdminSeeder.MaxPasswordLength,
+                    mask: true, cancellationToken: cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var result = PasswordVerificationResult.Failed;
+
+                if (!string.IsNullOrEmpty(password))
+                {
+                    await using var app = BuildApplication([], seedRoles: true);
+                    await using var scope = app.Services.CreateAsyncScope();
+                    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                    var normalizer = scope.ServiceProvider.GetRequiredService<ILookupNormalizer>();
+                    var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>();
+                    var normalizedEmail = normalizer.NormalizeEmail(email);
+
+                    var account = await (
+                        from user in dbContext.Users.AsNoTracking()
+                        join membership in dbContext.UserRoles on user.Id equals membership.UserId
+                        join role in dbContext.Roles on membership.RoleId equals role.Id
+                        where user.NormalizedEmail == normalizedEmail &&
+                            dbContext.UserRoles.Count(entry => entry.UserId == user.Id) == 1
+                        select new { User = user, Role = role.Name })
+                        .SingleOrDefaultAsync(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (account is not null &&
+                        string.Equals(account.Role, UserRoles.Admin, StringComparison.Ordinal) &&
+                        account.User.PasswordHash is { Length: > 0 } passwordHash)
+                    {
+                        result = passwordHasher.VerifyHashedPassword(account.User, passwordHash, password);
+                    }
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                Console.WriteLine(result);
+                return result == PasswordVerificationResult.Failed ? 1 : 0;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                Console.Error.WriteLine("Admin password verification was canceled.");
+                return 130;
+            }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("Admin password verification could not complete.");
+                return 1;
+            }
+            finally
+            {
+                Console.CancelKeyPress -= cancelHandler;
+            }
         }
 
         private static async Task<int> ResetAdminPasswordAsync()
@@ -603,23 +889,27 @@ namespace Ecommerce_Backend
                 await using var scope = app.Services.CreateAsyncScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+                var sessions = scope.ServiceProvider.GetRequiredService<AuthSessionService>();
+                var normalizedEmail = userManager.NormalizeEmail(email);
+                var candidateId = await dbContext.Users.AsNoTracking()
+                    .Where(candidate => candidate.NormalizedEmail == normalizedEmail)
+                    .Select(candidate => (Guid?)candidate.Id)
+                    .SingleOrDefaultAsync(cancellationToken);
 
-                await using var transaction = await dbContext.Database.BeginTransactionAsync(
-                    IsolationLevel.Serializable, cancellationToken);
-
-                var user = await userManager.FindByEmailAsync(email);
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (user is null)
+                if (candidateId is null)
                 {
                     Console.Error.WriteLine("Admin password reset failed. Verify account eligibility.");
                     return 1;
                 }
 
-                var roles = await userManager.GetRolesAsync(user);
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable, cancellationToken);
+
+                var user = await sessions.LockAdminForPasswordResetAsync(candidateId.Value, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (roles.Count != 1 || roles[0] != UserRoles.Admin)
+                if (user is null ||
+                    !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal))
                 {
                     Console.Error.WriteLine("Admin password reset failed. Verify account eligibility.");
                     return 1;
@@ -646,9 +936,11 @@ namespace Ecommerce_Backend
                     return 1;
                 }
 
+                await sessions.RevokeAllUserSessionsAsync(
+                    user.Id, AuthSessionService.PasswordResetReason, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 await transaction.CommitAsync(cancellationToken);
 
-                // Previously issued JWTs remain valid until expiration, subject to clock skew.
                 Console.WriteLine("Admin password reset completed successfully.");
                 return 0;
             }
