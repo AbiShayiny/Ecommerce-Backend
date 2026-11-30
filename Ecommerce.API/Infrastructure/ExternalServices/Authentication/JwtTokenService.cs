@@ -1,3 +1,4 @@
+
 using System;
 using System.IdentityModel.Tokens.Jwt;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
@@ -33,24 +34,41 @@ public sealed class JwtTokenService : IJwtTokenService
 
         _issuer = issuer;
         _audience = audience;
-        _signingCredentials = new SigningCredentials(signingKey, JwtOptions.Algorithm);
+        _signingCredentials = new SigningCredentials(
+            signingKey, JwtOptions.Algorithm);
     }
 
-    public AccessTokenIssuanceResult IssueAccessToken(Guid userId, string role)
+    public AccessTokenIssuanceResult IssueAccessToken(
+        Guid userId,
+        string role,
+        Guid sessionId,
+        long tokenVersion)
     {
         if (userId == Guid.Empty)
         {
-            throw new ArgumentException("A non-empty user ID is required.", nameof(userId));
+            throw new ArgumentException(
+                "A non-empty user ID is required.", nameof(userId));
         }
 
         if (role is not (UserRoles.Buyer or UserRoles.Supplier or UserRoles.Admin))
         {
-            throw new ArgumentException("A supported Identity role is required.", nameof(role));
+            throw new ArgumentException(
+                "A supported Identity role is required.", nameof(role));
         }
+
+        if (sessionId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A non-empty session ID is required.", nameof(sessionId));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(tokenVersion);
 
         var issuedAtUtc = DateTimeOffset.UtcNow;
         var issuedAt = issuedAtUtc.ToUnixTimeSeconds();
-        var expiresAt = issuedAtUtc.Add(JwtOptions.AccessTokenLifetime).ToUnixTimeSeconds();
+        var expiresAt = issuedAtUtc
+            .Add(JwtOptions.AccessTokenLifetime)
+            .ToUnixTimeSeconds();
 
         var payload = new JwtPayload
         {
@@ -58,12 +76,17 @@ public sealed class JwtTokenService : IJwtTokenService
             { JwtRegisteredClaimNames.Aud, _audience },
             { JwtOptions.SubjectClaimType, userId.ToString("D") },
             { JwtOptions.RoleClaimType, role },
+            { JwtOptions.TokenVersionClaimType, tokenVersion },
             { JwtRegisteredClaimNames.Iat, issuedAt },
-            { JwtRegisteredClaimNames.Exp, expiresAt }
+            { JwtRegisteredClaimNames.Exp, expiresAt },
+            { JwtOptions.SessionClaimType, sessionId.ToString("D") }
         };
 
-        var token = new JwtSecurityToken(new JwtHeader(_signingCredentials), payload);
-        var serializedToken = new JwtSecurityTokenHandler().WriteToken(token);
+        var token = new JwtSecurityToken(
+            new JwtHeader(_signingCredentials), payload);
+
+        var serializedToken =
+            new JwtSecurityTokenHandler().WriteToken(token);
 
         return new AccessTokenIssuanceResult
         {
