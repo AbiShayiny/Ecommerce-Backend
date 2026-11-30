@@ -6,6 +6,7 @@ public sealed class AuthSession
 {
     public Guid Id { get; init; }
     public Guid UserId { get; init; }
+    public required string Role { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime LastActivityAtUtc { get; set; }
     public DateTime IdleExpiresAtUtc { get; set; }

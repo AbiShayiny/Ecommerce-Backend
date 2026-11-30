@@ -5,34 +5,29 @@ using SupplierEntity = Ecommerce_Backend.Domain.Entities.Supplier.Supplier;
 
 namespace Ecommerce_Backend.Application.Repositories.Implementations.Supplier;
 
-public sealed class SupplierRepository : ISupplierRepository
+public sealed class SupplierRepository(ApplicationDbContext dbContext) : ISupplierRepository
 {
-    private readonly ApplicationDbContext _dbContext;
-
-    public SupplierRepository(ApplicationDbContext dbContext)
-    {
-        ArgumentNullException.ThrowIfNull(dbContext);
-        _dbContext = dbContext;
-    }
-
     public async Task<SupplierEntity> AddAsync(
         SupplierEntity supplier,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(supplier);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _dbContext.Set<SupplierEntity>().AddAsync(supplier, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.Suppliers.AddAsync(supplier, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
         return supplier;
     }
 
     public Task<SupplierEntity?> GetByApplicationUserIdAsync(
         Guid applicationUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
-        return _dbContext.Set<SupplierEntity>()
+        return dbContext.Suppliers
             .AsNoTracking()
-            .SingleOrDefaultAsync(supplier => supplier.ApplicationUserId == applicationUserId, cancellationToken);
+            .SingleOrDefaultAsync(
+                supplier => supplier.ApplicationUserId == applicationUserId,
+                cancellationToken);
     }
 }

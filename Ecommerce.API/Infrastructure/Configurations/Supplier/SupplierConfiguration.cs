@@ -15,6 +15,7 @@ public sealed class SupplierConfiguration : IEntityTypeConfiguration<SupplierEnt
         builder.Property(supplier => supplier.OwnerContactName).IsRequired();
         builder.Property(supplier => supplier.Phone).IsRequired();
         builder.Property(supplier => supplier.District).IsRequired();
+        builder.Property(supplier => supplier.Address).IsRequired();
         builder.Property(supplier => supplier.ApprovalStatus).IsRequired();
 
         builder.HasIndex(supplier => supplier.ApplicationUserId).IsUnique();

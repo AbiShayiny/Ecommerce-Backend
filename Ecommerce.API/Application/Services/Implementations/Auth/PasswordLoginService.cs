@@ -55,11 +55,13 @@ public sealed class PasswordLoginService(
         var roles = await userManager.GetRolesAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (roles.Count != 1 || roles[0] != UserRoles.Admin)
+        if (roles.Count != 1 ||
+            roles[0] is not (UserRoles.Admin or UserRoles.Supplier))
         {
             return null;
         }
 
+        var authenticatedRole = roles[0];
         var authenticatedStamp = user.SecurityStamp;
         if (string.IsNullOrWhiteSpace(authenticatedStamp))
         {
@@ -77,7 +79,7 @@ public sealed class PasswordLoginService(
         }
 
         var session = await authSessionService.CreateSessionAsync(
-            user.Id, UserRoles.Admin, authenticatedStamp, cancellationToken);
+            user.Id, authenticatedRole, authenticatedStamp, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (session is null)

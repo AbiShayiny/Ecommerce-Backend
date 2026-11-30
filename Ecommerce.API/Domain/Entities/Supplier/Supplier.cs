@@ -11,6 +11,7 @@ public sealed class Supplier
     public Guid ApplicationUserId { get; set; }
     public required string Phone { get; set; }
     public required string District { get; set; }
+    public required string Address { get; set; }
     public SupplierApprovalStatus ApprovalStatus { get; private set; } = SupplierApprovalStatus.Pending;
     public ApplicationUser ApplicationUser { get; private set; } = null!;
 }

@@ -7,6 +7,8 @@ using System.Transactions;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Identity;
+using Ecommerce_Backend.Domain.Entities.Supplier;
+using Ecommerce_Backend.Domain.Enums.Supplier;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,9 +25,9 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
     internal const byte PasswordResetReason = 3;
     private const byte IneligibleReason = 4;
 
-    // Lock the user (and read role membership under held locks), then the
-    // session, then the token. Locator reads run outside the transaction;
-    // they only supply IDs and never authorize an operation.
+    // Lock the user, role membership and Supplier eligibility under held locks,
+    // then the session, then the token. Locator reads run outside the
+    // transaction; they only supply IDs and roles and never authorize an operation.
     // Login must supply the stamp from the snapshot whose password it verified.
     // Reset must lock the user before changing the password and revoke sessions
     // on the same scoped context before it commits its transaction.
@@ -35,7 +37,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (userId == Guid.Empty || expectedRole != UserRoles.Admin ||
+        if (userId == Guid.Empty || !IsSupportedSessionRole(expectedRole) ||
             string.IsNullOrWhiteSpace(expectedSecurityStamp))
         {
             return null;
@@ -46,13 +48,13 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         var user = await LockUserAsync(userId, cancellationToken);
         if (user is null ||
             !string.Equals(user.SecurityStamp, expectedSecurityStamp, StringComparison.Ordinal) ||
-            !await HasAdminRoleAsync(userId, cancellationToken))
+            !await HasExpectedRoleAsync(userId, expectedRole, cancellationToken))
         {
             return null;
         }
 
         var now = await GetUtcNowAsync(cancellationToken);
-        if (!IsEligible(user, now))
+        if (!await IsEligibleForRoleAsync(user, expectedRole, now, cancellationToken))
         {
             return null;
         }
@@ -61,6 +63,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         {
             Id = Guid.NewGuid(),
             UserId = userId,
+            Role = expectedRole,
             CreatedAtUtc = now,
             LastActivityAtUtc = now,
             IdleExpiresAtUtc = now.AddDays(IdleDays),
@@ -69,9 +72,9 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         var (credential, hash) = GenerateCredential();
         RequireOneRow(await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO [dbo].[AuthSessions]
-                ([Id], [UserId], [CreatedAtUtc], [LastActivityAtUtc], [IdleExpiresAtUtc], [AbsoluteExpiresAtUtc])
+                ([Id], [UserId], [Role], [CreatedAtUtc], [LastActivityAtUtc], [IdleExpiresAtUtc], [AbsoluteExpiresAtUtc])
             VALUES
-                ({session.Id}, {session.UserId}, {session.CreatedAtUtc}, {session.LastActivityAtUtc},
+                ({session.Id}, {session.UserId}, {session.Role}, {session.CreatedAtUtc}, {session.LastActivityAtUtc},
                  {session.IdleExpiresAtUtc}, {session.AbsoluteExpiresAtUtc});
             """, cancellationToken));
         await InsertTokenAsync(session.Id, hash, now, cancellationToken);
@@ -106,15 +109,22 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
             return new() { Status = RefreshTokenRotationStatus.Rejected };
         }
 
-        var hasAdminRole = await HasAdminRoleAsync(user.Id, cancellationToken);
+        if (!IsSupportedSessionRole(owner.Value.Role))
+        {
+            return new() { Status = RefreshTokenRotationStatus.Rejected };
+        }
+
+        var hasExpectedRole = await HasExpectedRoleAsync(user.Id, owner.Value.Role, cancellationToken);
+        var now = await GetUtcNowAsync(cancellationToken);
+        var isEligibleForRole = await IsEligibleForRoleAsync(
+            user, owner.Value.Role, now, cancellationToken);
         var session = await LockSessionAsync(owner.Value.SessionId, user.Id, cancellationToken);
-        if (session is null)
+        if (session is null || session.Role != owner.Value.Role)
         {
             return new() { Status = RefreshTokenRotationStatus.Rejected };
         }
 
         var token = await LockTokenAsync(hash, session.Id, cancellationToken);
-        var now = await GetUtcNowAsync(cancellationToken);
         if (token is null || !IsUsable(session, now))
         {
             return new() { Status = RefreshTokenRotationStatus.Rejected };
@@ -127,7 +137,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
             return new() { Status = RefreshTokenRotationStatus.ReuseDetected };
         }
 
-        if (!hasAdminRole || !IsEligible(user, now))
+        if (!hasExpectedRole || !isEligibleForRole)
         {
             await RevokeLockedSessionAsync(session.Id, now, IneligibleReason, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -155,7 +165,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (sessionId == Guid.Empty || userId == Guid.Empty || expectedRole != UserRoles.Admin)
+        if (sessionId == Guid.Empty || userId == Guid.Empty || !IsSupportedSessionRole(expectedRole))
         {
             return false;
         }
@@ -163,14 +173,32 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         EnsureIndependentTransaction();
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var user = await LockUserAsync(userId, cancellationToken);
-        if (user is null || !await HasAdminRoleAsync(userId, cancellationToken))
+        if (user is null)
         {
             return false;
         }
 
-        var session = await LockSessionAsync(sessionId, userId, cancellationToken);
+        var hasExpectedRole = await HasExpectedRoleAsync(userId, expectedRole, cancellationToken);
         var now = await GetUtcNowAsync(cancellationToken);
-        return session is not null && IsUsable(session, now) && IsEligible(user, now);
+        var isEligibleForRole = await IsEligibleForRoleAsync(user, expectedRole, now, cancellationToken);
+        var session = await LockSessionAsync(sessionId, userId, cancellationToken);
+        if (session is null || session.Role != expectedRole || !IsUsable(session, now))
+        {
+            return false;
+        }
+
+        if (hasExpectedRole && isEligibleForRole)
+        {
+            return true;
+        }
+
+        if (session.Role == UserRoles.Supplier)
+        {
+            await RevokeLockedSessionAsync(session.Id, now, IneligibleReason, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return false;
     }
 
     public async Task<bool> RevokeSessionAsync(
@@ -244,17 +272,36 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         }
 
         EnsureIndependentTransaction();
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var user = await LockUserAsync(userId, cancellationToken);
-        if (user is null || !await HasAdminRoleAsync(userId, cancellationToken))
+        var expectedRole = await FindSessionRoleAsync(sessionId, userId, cancellationToken);
+        if (expectedRole is null || !IsSupportedSessionRole(expectedRole))
         {
             return false;
         }
 
-        var session = await LockSessionAsync(sessionId, userId, cancellationToken);
-        var now = await GetUtcNowAsync(cancellationToken);
-        if (session is null || !IsUsable(session, now) || !IsEligible(user, now))
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var user = await LockUserAsync(userId, cancellationToken);
+        if (user is null)
         {
+            return false;
+        }
+
+        var hasExpectedRole = await HasExpectedRoleAsync(userId, expectedRole, cancellationToken);
+        var now = await GetUtcNowAsync(cancellationToken);
+        var isEligibleForRole = await IsEligibleForRoleAsync(user, expectedRole, now, cancellationToken);
+        var session = await LockSessionAsync(sessionId, userId, cancellationToken);
+        if (session is null || session.Role != expectedRole || !IsUsable(session, now))
+        {
+            return false;
+        }
+
+        if (!hasExpectedRole || !isEligibleForRole)
+        {
+            if (session.Role == UserRoles.Supplier)
+            {
+                await RevokeLockedSessionAsync(session.Id, now, IneligibleReason, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return false;
         }
 
@@ -303,7 +350,11 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
             SELECT * FROM [AspNetUsers] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {userId}
             """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 
-    private async Task<bool> HasAdminRoleAsync(Guid userId, CancellationToken cancellationToken)
+    private Task<bool> HasAdminRoleAsync(Guid userId, CancellationToken cancellationToken) =>
+        HasExpectedRoleAsync(userId, UserRoles.Admin, cancellationToken);
+
+    private async Task<bool> HasExpectedRoleAsync(
+        Guid userId, string expectedRole, CancellationToken cancellationToken)
     {
         var roles = await dbContext.Database.SqlQuery<string>($"""
             SELECT [r].[Name] AS [Value]
@@ -311,7 +362,39 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
             INNER JOIN [AspNetRoles] AS [r] WITH (HOLDLOCK) ON [r].[Id] = [ur].[RoleId]
             WHERE [ur].[UserId] = {userId}
             """).ToListAsync(cancellationToken);
-        return roles.Count == 1 && roles[0] == UserRoles.Admin;
+        return roles.Count == 1 && roles[0] == expectedRole;
+    }
+
+    private async Task<bool> IsEligibleForRoleAsync(
+        ApplicationUser user, string role, DateTime now, CancellationToken cancellationToken)
+    {
+        if (!IsEligible(user, now))
+        {
+            return false;
+        }
+
+        if (role == UserRoles.Admin)
+        {
+            return true;
+        }
+
+        if (role != UserRoles.Supplier)
+        {
+            return false;
+        }
+
+        var supplier = await LockSupplierAsync(user.Id, cancellationToken);
+        return supplier?.ApprovalStatus == SupplierApprovalStatus.Approved;
+    }
+
+    private async Task<Supplier?> LockSupplierAsync(
+        Guid applicationUserId, CancellationToken cancellationToken)
+    {
+        var suppliers = await dbContext.Suppliers.FromSqlInterpolated($"""
+            SELECT * FROM [dbo].[Suppliers] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [ApplicationUserId] = {applicationUserId}
+            """).AsNoTracking().Take(2).ToListAsync(cancellationToken);
+        return suppliers.Count == 1 ? suppliers[0] : null;
     }
 
     private Task<AuthSession?> LockSessionAsync(
@@ -328,17 +411,24 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
             WHERE [TokenHash] = {hash} AND [SessionId] = {sessionId}
             """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 
-    private async Task<(Guid SessionId, Guid UserId)?> FindTokenOwnerAsync(
+    private async Task<(Guid SessionId, Guid UserId, string Role)?> FindTokenOwnerAsync(
         byte[] hash, CancellationToken cancellationToken)
     {
         var owner = await (
             from token in dbContext.AuthRefreshTokens
             join session in dbContext.AuthSessions on token.SessionId equals session.Id
             where token.TokenHash == hash
-            select new { SessionId = session.Id, session.UserId })
+            select new { SessionId = session.Id, session.UserId, session.Role })
             .SingleOrDefaultAsync(cancellationToken);
-        return owner is null ? null : (owner.SessionId, owner.UserId);
+        return owner is null ? null : (owner.SessionId, owner.UserId, owner.Role);
     }
+
+    private Task<string?> FindSessionRoleAsync(
+        Guid sessionId, Guid userId, CancellationToken cancellationToken) =>
+        dbContext.AuthSessions.AsNoTracking()
+            .Where(session => session.Id == sessionId && session.UserId == userId)
+            .Select(session => session.Role)
+            .SingleOrDefaultAsync(cancellationToken);
 
     private async Task InsertTokenAsync(
         Guid sessionId, byte[] hash, DateTime now, CancellationToken cancellationToken)
@@ -395,24 +485,27 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         !session.RevokedAtUtc.HasValue && session.IdleExpiresAtUtc > now &&
         session.AbsoluteExpiresAtUtc > now;
 
+    private static bool IsSupportedSessionRole(string? role) =>
+        role is UserRoles.Admin or UserRoles.Supplier;
     private static bool IsEligible(ApplicationUser user, DateTime now) =>
         user.IsActive && (!user.LockoutEnabled || user.LockoutEnd is null ||
             user.LockoutEnd.Value < new DateTimeOffset(now));
 
     private static AuthSessionCredentials CreateCredentials(
-    AuthSession session,
-    string credential,
-    long tokenVersion) =>
-    new()
-    {
-        SessionId = session.Id,
-        UserId = session.UserId,
-        Role = UserRoles.Admin,
-        TokenVersion = tokenVersion,
-        RefreshCredential = credential,
-        IdleExpiresAtUtc = new DateTimeOffset(session.IdleExpiresAtUtc),
-        AbsoluteExpiresAtUtc = new DateTimeOffset(session.AbsoluteExpiresAtUtc)
-    };
+        AuthSession session,
+        string credential,
+        long tokenVersion) =>
+        new()
+        {
+            SessionId = session.Id,
+            UserId = session.UserId,
+            Role = UserRoles.Admin,
+            TokenVersion = tokenVersion,
+            RefreshCredential = credential,
+            IdleExpiresAtUtc = new DateTimeOffset(session.IdleExpiresAtUtc),
+            AbsoluteExpiresAtUtc = new DateTimeOffset(session.AbsoluteExpiresAtUtc)
+        };
+
     private static (string Credential, byte[] Hash) GenerateCredential()
     {
         var bytes = RandomNumberGenerator.GetBytes(CredentialLength);
