@@ -4,5 +4,11 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 
 public interface ISupplierRepository
 {
-    Task AddAsync(SupplierEntity supplier, CancellationToken cancellationToken = default);
+    Task<SupplierEntity> AddAsync(
+        SupplierEntity supplier,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierEntity?> GetByApplicationUserIdAsync(
+        Guid applicationUserId,
+        CancellationToken cancellationToken = default);
 }

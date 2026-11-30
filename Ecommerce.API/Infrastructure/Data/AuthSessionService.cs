@@ -82,7 +82,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         // A failure while committing can leave the outcome unknown. Do not
         // return credentials or retry the operation when commit throws.
         await transaction.CommitAsync(cancellationToken);
-        return CreateCredentials(session, credential);
+        return CreateCredentials(session, credential, user.TokenVersion);
     }
 
     public async Task<RefreshTokenRotationResult> RotateRefreshTokenAsync(
@@ -156,7 +156,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         return new()
         {
             Status = RefreshTokenRotationStatus.Rotated,
-            Credentials = CreateCredentials(session, credential)
+           Credentials = CreateCredentials(session, credential, user.TokenVersion)
         };
     }
 
@@ -489,15 +489,16 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         user.IsActive && (!user.LockoutEnabled || user.LockoutEnd is null ||
             user.LockoutEnd.Value < new DateTimeOffset(now));
 
-    private static bool IsSupportedSessionRole(string? role) =>
-        role is UserRoles.Admin or UserRoles.Supplier;
-
-    private static AuthSessionCredentials CreateCredentials(AuthSession session, string credential) =>
+    private static AuthSessionCredentials CreateCredentials(
+        AuthSession session,
+        string credential,
+        long tokenVersion) =>
         new()
         {
             SessionId = session.Id,
             UserId = session.UserId,
-            Role = session.Role,
+            Role = UserRoles.Admin,
+            TokenVersion = tokenVersion,
             RefreshCredential = credential,
             IdleExpiresAtUtc = new DateTimeOffset(session.IdleExpiresAtUtc),
             AbsoluteExpiresAtUtc = new DateTimeOffset(session.AbsoluteExpiresAtUtc)
