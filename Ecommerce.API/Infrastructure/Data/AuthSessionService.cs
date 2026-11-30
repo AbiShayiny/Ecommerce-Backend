@@ -485,6 +485,8 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         !session.RevokedAtUtc.HasValue && session.IdleExpiresAtUtc > now &&
         session.AbsoluteExpiresAtUtc > now;
 
+    private static bool IsSupportedSessionRole(string? role) =>
+        role is UserRoles.Admin or UserRoles.Supplier;
     private static bool IsEligible(ApplicationUser user, DateTime now) =>
         user.IsActive && (!user.LockoutEnabled || user.LockoutEnd is null ||
             user.LockoutEnd.Value < new DateTimeOffset(now));
