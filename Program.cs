@@ -38,11 +38,13 @@ using FluentValidation;
 using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Implementations.Buyer;
+using Ecommerce_Backend.Application.Services.Implementations.Notification;
 using Ecommerce_Backend.Application.Services.Implementations.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Admin;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
+using Ecommerce_Backend.Application.Services.Interfaces.Notification;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
@@ -250,6 +252,9 @@ namespace Ecommerce_Backend
 
             if (!seedRoles)
             {
+                builder.Services.AddDataProtection();
+                builder.Services.AddScoped<INotificationQueryService, NotificationQueryService>();
+                builder.Services.AddScoped<INotificationWriteService, NotificationWriteService>();
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.Configure<GoogleAuthOptions>(
                     builder.Configuration.GetSection(GoogleAuthOptions.SectionName));

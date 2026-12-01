@@ -8,6 +8,7 @@ using Ecommerce_Backend.Infrastructure.Configurations.Buyer;
 using Ecommerce_Backend.Infrastructure.Configurations.Cart;
 using Ecommerce_Backend.Infrastructure.Configurations.Category;
 using Ecommerce_Backend.Infrastructure.Configurations.Identity;
+using Ecommerce_Backend.Infrastructure.Configurations.Notification;
 using Ecommerce_Backend.Infrastructure.Configurations.Order;
 using Ecommerce_Backend.Infrastructure.Configurations.Payment;
 using Ecommerce_Backend.Infrastructure.Configurations.Product;
@@ -15,6 +16,7 @@ using Ecommerce_Backend.Infrastructure.Configurations.Supplier;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using NotificationEntity = Ecommerce_Backend.Domain.Entities.Notification.Notification;
 using OrderEntity = Ecommerce_Backend.Domain.Entities.Order.Order;
 using PaymentEntity = Ecommerce_Backend.Domain.Entities.Payment.Payment;
 
@@ -40,6 +42,7 @@ public sealed class ApplicationDbContext
     public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
+    public DbSet<NotificationEntity> Notifications => Set<NotificationEntity>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -63,5 +66,6 @@ public sealed class ApplicationDbContext
         builder.ApplyConfiguration<Cart>(new CartConfiguration());
         builder.ApplyConfiguration<CartItem>(new CartConfiguration());
         builder.ApplyConfiguration(new OrderItemConfiguration());
+        builder.ApplyConfiguration(new NotificationConfiguration());
     }
 }
