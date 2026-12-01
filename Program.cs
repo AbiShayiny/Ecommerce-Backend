@@ -269,6 +269,8 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IPaymentService, PaymentService>();
                 builder.Services.AddScoped<IValidator<SubmitPaymentReferenceRequest>, SubmitPaymentReferenceRequestValidator>();
                 builder.Services.AddScoped<ICartRepository, CartRepository>();
+                builder.Services.AddScoped<ICartService, CartService>();
+                builder.Services.AddScoped<IValidator<AddCartItemRequest>, AddCartItemRequestValidator>();
                 builder.Services.AddScoped<IProductCheckoutInventory, ProductRepository>();
                 builder.Services.AddScoped<IProductModerationRepository, ProductRepository>();
                 builder.Services.AddScoped<ICheckoutService, CheckoutService>();

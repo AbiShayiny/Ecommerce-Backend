@@ -15,4 +15,10 @@ public sealed class CartItem
     public Guid BuyerUserId { get; private set; }
     public int ProductId { get; private set; }
     public int Quantity { get; private set; }
+
+    internal void SetQuantity(int quantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        Quantity = quantity;
+    }
 }
