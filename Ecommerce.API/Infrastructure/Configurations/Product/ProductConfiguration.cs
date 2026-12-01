@@ -17,7 +17,7 @@ namespace Ecommerce_Backend.Infrastructure.Configurations.Product
             builder.Property(product => product.Name).IsRequired().HasMaxLength(200);
             builder.Property(product => product.Description).IsRequired().HasMaxLength(2000);
             builder.Property(product => product.Price).IsRequired().HasPrecision(18, 2);
-            builder.Property(product => product.StockQuantity).IsRequired();
+            builder.Property(product => product.StockQuantity).IsRequired().IsConcurrencyToken();
             builder.Property(product => product.WarrantyDurationMonths).IsRequired();
 
             builder.Property(product => product.Status).IsRequired();
