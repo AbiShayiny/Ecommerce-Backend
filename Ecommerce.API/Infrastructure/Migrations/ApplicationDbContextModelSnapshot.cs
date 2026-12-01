@@ -234,6 +234,79 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Notification.Notification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<short>("NotificationType")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTimeOffset?>("ReadAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RelatedEntityId")
+                        .HasMaxLength(36)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<short?>("RelatedEntityType")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientUserId", "NotificationType", "EventKey")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "RecipientUserId", "CreatedAtUtc", "Id" }, "IX_Notifications_Inbox")
+                        .IsDescending(false, true, true);
+
+                    b.HasIndex(new[] { "RecipientUserId", "CreatedAtUtc", "Id" }, "IX_Notifications_Unread")
+                        .IsDescending(false, true, true)
+                        .HasFilter("[IsRead] = 0");
+
+                    b.ToTable("Notifications", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_Notifications_NotificationType", "[NotificationType] BETWEEN 1 AND 8");
+
+                            t.HasCheckConstraint("CK_Notifications_ReadState", "([IsRead] = 0 AND [ReadAtUtc] IS NULL) OR ([IsRead] = 1 AND [ReadAtUtc] IS NOT NULL AND [ReadAtUtc] >= [CreatedAtUtc])");
+
+                            t.HasCheckConstraint("CK_Notifications_RelatedEntity", "([RelatedEntityType] IS NULL AND [RelatedEntityId] IS NULL) OR ([RelatedEntityType] IS NOT NULL AND [RelatedEntityType] BETWEEN 1 AND 3 AND [RelatedEntityId] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Order.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -825,6 +898,15 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Notification.Notification", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Order.Order", b =>
