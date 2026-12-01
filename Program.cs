@@ -14,6 +14,24 @@ using Ecommerce_Backend.Application.Repositories.Implementations.Supplier;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Repositories.Implementations.Category;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Category;
+using Ecommerce_Backend.Application.DTOs.Payment;
+using Ecommerce_Backend.Application.DTOs.Cart;
+using Ecommerce_Backend.Application.Repositories.Implementations.Cart;
+using Ecommerce_Backend.Application.Repositories.Implementations.Order;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Order;
+using Ecommerce_Backend.Application.Services.Implementations;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Cart;
+using Ecommerce_Backend.Application.Repositories.Implementations.Product;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
+using Ecommerce_Backend.Application.Services.Implementations.Cart;
+using Ecommerce_Backend.Application.Services.Interfaces.Cart;
+using Ecommerce_Backend.Application.Validators.Cart;
+using Ecommerce_Backend.Application.Repositories.Implementations.Payment;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Payment;
+using Ecommerce_Backend.Application.Services.Implementations.Payment;
+using Ecommerce_Backend.Application.Services.Interfaces.Payment;
+using Ecommerce_Backend.Application.Validators.Payment;
+using FluentValidation;
 using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Implementations.Buyer;
@@ -230,6 +248,10 @@ namespace Ecommerce_Backend
             if (!seedRoles)
             {
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
+                builder.Services.Configure<GoogleAuthOptions>(
+                    builder.Configuration.GetSection(GoogleAuthOptions.SectionName));
+                builder.Services.AddScoped<IGoogleIdTokenValidator, GoogleIdTokenValidator>();
+                builder.Services.AddScoped<IGoogleBuyerSignInService, GoogleBuyerSignInService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
 
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
@@ -240,6 +262,15 @@ namespace Ecommerce_Backend
 
                 builder.Services.AddScoped<ICategoryRepository, CategoryRepository>();
                 builder.Services.AddScoped<ICategoryService, CategoryService>();
+                builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
+                builder.Services.AddScoped<IPaymentService, PaymentService>();
+                builder.Services.AddScoped<IValidator<SubmitPaymentReferenceRequest>, SubmitPaymentReferenceRequestValidator>();
+                builder.Services.AddScoped<ICartRepository, CartRepository>();
+                builder.Services.AddScoped<IProductCheckoutInventory, ProductRepository>();
+                builder.Services.AddScoped<ICheckoutService, CheckoutService>();
+                builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
+                builder.Services.AddScoped<OrderReadService>();
+                builder.Services.AddScoped<IValidator<CheckoutRequest>, CheckoutRequestValidator>();
 
                 builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
@@ -256,6 +287,8 @@ namespace Ecommerce_Backend
                     };
 
                     options.AddPolicy(AuthController.GoogleChallengeRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 10));
+                    options.AddPolicy(AuthController.GoogleSignInRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 10));
                     options.AddPolicy(AuthController.PasswordLoginRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));

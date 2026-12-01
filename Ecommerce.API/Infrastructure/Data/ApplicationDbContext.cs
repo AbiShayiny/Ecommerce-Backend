@@ -1,15 +1,21 @@
 using System;
 using Ecommerce_Backend.Domain.Entities.Buyer;
+using Ecommerce_Backend.Domain.Entities.Cart;
 using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Domain.Entities.Supplier;
 using Ecommerce_Backend.Infrastructure.Configurations.Buyer;
+using Ecommerce_Backend.Infrastructure.Configurations.Cart;
 using Ecommerce_Backend.Infrastructure.Configurations.Category;
 using Ecommerce_Backend.Infrastructure.Configurations.Identity;
+using Ecommerce_Backend.Infrastructure.Configurations.Order;
+using Ecommerce_Backend.Infrastructure.Configurations.Payment;
 using Ecommerce_Backend.Infrastructure.Configurations.Product;
 using Ecommerce_Backend.Infrastructure.Configurations.Supplier;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using OrderEntity = Ecommerce_Backend.Domain.Entities.Order.Order;
+using PaymentEntity = Ecommerce_Backend.Domain.Entities.Payment.Payment;
 
 namespace Ecommerce_Backend.Infrastructure.Data;
 
@@ -27,6 +33,10 @@ public sealed class ApplicationDbContext
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<OrderEntity> Orders => Set<OrderEntity>();
+    public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
+    public DbSet<Cart> Carts => Set<Cart>();
+    public DbSet<CartItem> CartItems => Set<CartItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -43,5 +53,10 @@ public sealed class ApplicationDbContext
         builder.ApplyConfiguration(new ProductConfiguration());
         builder.ApplyConfiguration(new ProductImageConfiguration());
         builder.ApplyConfiguration(new ProductSpecificationConfiguration());
+        builder.ApplyConfiguration(new OrderConfiguration());
+        builder.ApplyConfiguration(new PaymentConfiguration());
+        builder.ApplyConfiguration<Cart>(new CartConfiguration());
+        builder.ApplyConfiguration<CartItem>(new CartConfiguration());
+        builder.ApplyConfiguration(new OrderItemConfiguration());
     }
 }

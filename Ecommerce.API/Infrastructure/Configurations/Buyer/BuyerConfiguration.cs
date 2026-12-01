@@ -11,11 +11,6 @@ public sealed class BuyerConfiguration : IEntityTypeConfiguration<BuyerEntity>
         builder.HasKey(buyer => buyer.Id);
         builder.Property(buyer => buyer.Id).ValueGeneratedOnAdd();
 
-        builder.Property(buyer => buyer.FullName).IsRequired();
-        builder.Property(buyer => buyer.Phone).IsRequired();
-        builder.Property(buyer => buyer.Address).IsRequired();
-        builder.Property(buyer => buyer.District).IsRequired();
-
         builder.HasIndex(buyer => buyer.ApplicationUserId).IsUnique();
         builder.HasOne(buyer => buyer.ApplicationUser)
             .WithOne()

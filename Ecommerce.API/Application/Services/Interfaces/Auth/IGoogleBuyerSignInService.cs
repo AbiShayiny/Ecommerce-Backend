@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Ecommerce_Backend.Application.DTOs.Auth;
@@ -30,8 +31,13 @@ public interface IGoogleBuyerSignInService
     /// Unexpected infrastructure failures propagate to the caller. An observed
     /// cancellation does not undo challenge consumption that has already committed.
     /// </remarks>
-    Task<LoginResponse?> SignInAsync(
+    Task<GoogleBuyerSignInResult?> SignInAsync(
         string? credential,
         string? browserBindingValue,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record GoogleBuyerSignInResult(
+    LoginResponse Response,
+    string RefreshCredential,
+    DateTimeOffset RefreshExpiresAtUtc);
