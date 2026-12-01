@@ -7,6 +7,9 @@ using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Ecommerce_Backend.Application.DTOs.Admin;
+using Ecommerce_Backend.Application.Validators.Supplier;
+using Ecommerce_Backend.Application.Validators.Product;
 using System.Threading.RateLimiting;
 using Ecommerce_Backend.Application.Repositories.Implementations.Buyer;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Buyer;
@@ -267,13 +270,19 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<SubmitPaymentReferenceRequest>, SubmitPaymentReferenceRequestValidator>();
                 builder.Services.AddScoped<ICartRepository, CartRepository>();
                 builder.Services.AddScoped<IProductCheckoutInventory, ProductRepository>();
+                builder.Services.AddScoped<IProductModerationRepository, ProductRepository>();
                 builder.Services.AddScoped<ICheckoutService, CheckoutService>();
                 builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
                 builder.Services.AddScoped<OrderReadService>();
                 builder.Services.AddScoped<IValidator<CheckoutRequest>, CheckoutRequestValidator>();
 
                 builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
+                builder.Services.AddScoped<IAdminOrderReadService, AdminOrderReadService>();
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
+                builder.Services.AddScoped<AdminSupplierApprovalService>();
+                builder.Services.AddScoped<IValidator<SupplierApprovalRequest>, SupplierApprovalRequestValidator>();
+                builder.Services.AddScoped<AdminProductModerationService>();
+                builder.Services.AddScoped<IValidator<ProductModerationRequest>, ProductModerationRequestValidator>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();
                 builder.Services.AddHostedService<AuthSessionCleanupService>();
 

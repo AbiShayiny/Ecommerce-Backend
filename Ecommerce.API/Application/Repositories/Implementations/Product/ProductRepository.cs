@@ -1,6 +1,7 @@
 using Ecommerce_Backend.Application.DTOs.Product;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
 using Ecommerce_Backend.Application.Services.Implementations.Product;
+using Ecommerce_Backend.Domain.Entities.Product;
 using Ecommerce_Backend.Domain.Enums.Product;
 using Ecommerce_Backend.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,7 @@ using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
 
 namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
 {
-    public sealed class ProductRepository : IProductCheckoutInventory
+    public sealed class ProductRepository : IProductCheckoutInventory, IProductModerationRepository
     {
         private readonly ApplicationDbContext _dbContext;
 
@@ -272,10 +273,34 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
             return (lower, upper);
         }
 
+        public async Task<ProductModerationStatus?> ModerateAsync(
+            int productId, Func<ProductEntity, ProductModerationAudit?> decide, CancellationToken cancellationToken)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var product = await ProductsWithUpdateLock(productId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+            if (product is null)
+            {
+                return null;
+            }
+
+            var audit = decide(product);
+            if (audit is not null)
+            {
+                _dbContext.ProductModerationAudits.Add(audit);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return product.ModerationStatus;
+        }
+
         public Task<ProductEntity?> LockForCheckoutAsync(int productId, CancellationToken cancellationToken) =>
+            ProductsWithUpdateLock(productId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+
+        private IQueryable<ProductEntity> ProductsWithUpdateLock(int productId) =>
             _dbContext.Set<ProductEntity>().FromSqlInterpolated($"""
                 SELECT * FROM [dbo].[Product] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {productId}
-                """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+                """);
 
         public async Task<bool> TryConsumeCheckoutStockAsync(
             int productId, int quantity, CancellationToken cancellationToken)
