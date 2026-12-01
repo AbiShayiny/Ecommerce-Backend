@@ -25,7 +25,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
     internal const byte PasswordResetReason = 3;
     private const byte IneligibleReason = 4;
 
-    // Lock the user, role membership and Supplier eligibility under held locks,
+    // Lock the user, role membership and role-specific eligibility under held locks,
     // then the session, then the token. Locator reads run outside the
     // transaction; they only supply IDs and roles and never authorize an operation.
     // Login must supply the stamp from the snapshot whose password it verified.
@@ -192,7 +192,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
             return true;
         }
 
-        if (session.Role == UserRoles.Supplier)
+        if (session.Role is UserRoles.Supplier or UserRoles.Buyer)
         {
             await RevokeLockedSessionAsync(session.Id, now, IneligibleReason, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -296,7 +296,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
 
         if (!hasExpectedRole || !isEligibleForRole)
         {
-            if (session.Role == UserRoles.Supplier)
+            if (session.Role is UserRoles.Supplier or UserRoles.Buyer)
             {
                 await RevokeLockedSessionAsync(session.Id, now, IneligibleReason, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
@@ -376,6 +376,14 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         if (role == UserRoles.Admin)
         {
             return true;
+        }
+
+        if (role == UserRoles.Buyer)
+        {
+            return await dbContext.Buyers.FromSqlInterpolated($"""
+                SELECT * FROM [dbo].[Buyers] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [ApplicationUserId] = {user.Id}
+                """).AnyAsync(cancellationToken);
         }
 
         if (role != UserRoles.Supplier)
@@ -486,7 +494,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         session.AbsoluteExpiresAtUtc > now;
 
     private static bool IsSupportedSessionRole(string? role) =>
-        role is UserRoles.Admin or UserRoles.Supplier;
+        role is UserRoles.Admin or UserRoles.Supplier or UserRoles.Buyer;
     private static bool IsEligible(ApplicationUser user, DateTime now) =>
         user.IsActive && (!user.LockoutEnabled || user.LockoutEnd is null ||
             user.LockoutEnd.Value < new DateTimeOffset(now));
@@ -499,7 +507,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         {
             SessionId = session.Id,
             UserId = session.UserId,
-            Role = UserRoles.Admin,
+            Role = session.Role,
             TokenVersion = tokenVersion,
             RefreshCredential = credential,
             IdleExpiresAtUtc = new DateTimeOffset(session.IdleExpiresAtUtc),

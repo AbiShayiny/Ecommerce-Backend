@@ -230,6 +230,10 @@ namespace Ecommerce_Backend
             if (!seedRoles)
             {
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
+                builder.Services.Configure<GoogleAuthOptions>(
+                    builder.Configuration.GetSection(GoogleAuthOptions.SectionName));
+                builder.Services.AddScoped<IGoogleIdTokenValidator, GoogleIdTokenValidator>();
+                builder.Services.AddScoped<IGoogleBuyerSignInService, GoogleBuyerSignInService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
 
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
@@ -256,6 +260,8 @@ namespace Ecommerce_Backend
                     };
 
                     options.AddPolicy(AuthController.GoogleChallengeRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 10));
+                    options.AddPolicy(AuthController.GoogleSignInRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 10));
                     options.AddPolicy(AuthController.PasswordLoginRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));

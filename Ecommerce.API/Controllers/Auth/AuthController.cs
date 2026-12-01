@@ -16,6 +16,7 @@ public sealed class AuthController(
     ILogger<AuthController> logger) : ControllerBase
 {
     internal const string GoogleChallengeRateLimitPolicy = "GoogleChallenge";
+    internal const string GoogleSignInRateLimitPolicy = "GoogleSignIn";
     internal const string PasswordLoginRateLimitPolicy = "PasswordLogin";
     internal const string RefreshTokenRateLimitPolicy = "RefreshToken";
     internal const string LogoutRateLimitPolicy = "Logout";
@@ -277,18 +278,79 @@ public sealed class AuthController(
 
     private bool IsTrustedSessionRequest()
     {
-        var allowedOrigin = configuration[AuthSessionAllowedOriginKey];
-        var requestOrigin = Request.Headers.Origin;
         var csrf = Request.Headers[CsrfHeaderName];
+        return csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
+            HasAllowedOrigin(AuthSessionAllowedOriginKey);
+    }
+
+    private bool HasAllowedOrigin(string configurationKey)
+    {
+        var allowedOrigin = configuration[configurationKey];
+        var requestOrigin = Request.Headers.Origin;
 
         return requestOrigin.Count == 1 &&
-            csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
             Uri.TryCreate(allowedOrigin, UriKind.Absolute, out var origin) &&
             origin.Scheme == Uri.UriSchemeHttps &&
             !string.IsNullOrEmpty(origin.Host) &&
             string.IsNullOrEmpty(origin.UserInfo) &&
             string.Equals(allowedOrigin, origin.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) &&
             string.Equals(requestOrigin[0], allowedOrigin, StringComparison.Ordinal);
+    }
+
+    [AllowAnonymous]
+    [HttpPost("google/sign-in")]
+    [EnableRateLimiting(GoogleSignInRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<LoginResponse>> GoogleSignIn(
+        [FromBody] GoogleLoginRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        if (!HasAllowedOrigin(AllowedOriginKey))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var browserBinding = Request.Cookies[GoogleChallengeCookieName];
+        if (browserBinding is not null)
+        {
+            Response.Cookies.Delete(GoogleChallengeCookieName, CreateGoogleChallengeCookieOptions());
+        }
+
+        try
+        {
+            var signInService = HttpContext.RequestServices.GetRequiredService<IGoogleBuyerSignInService>();
+            var result = await signInService.SignInAsync(request.Credential, browserBinding, cancellationToken);
+            if (result is null)
+            {
+                return Problem(title: "Authentication failed.", statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            WriteRefreshCookie(result.RefreshCredential, result.RefreshExpiresAtUtc);
+            return Ok(result.Response);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Google sign-in failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+
+            return Problem(title: "Unable to complete sign-in.", statusCode: StatusCodes.Status500InternalServerError);
+        }
     }
 
     [AllowAnonymous]
@@ -308,17 +370,7 @@ public sealed class AuthController(
             return BadRequest();
         }
 
-        var allowedOrigin = configuration[AllowedOriginKey];
-        var requestOrigin = Request.Headers.Origin;
-
-        if (requestOrigin.Count != 1 ||
-            !Uri.TryCreate(allowedOrigin, UriKind.Absolute, out var origin) ||
-            origin.Scheme != Uri.UriSchemeHttps ||
-            string.IsNullOrEmpty(origin.Host) ||
-            !string.IsNullOrEmpty(origin.UserInfo) ||
-            !string.Equals(allowedOrigin, origin.GetLeftPart(UriPartial.Authority),
-                StringComparison.Ordinal) ||
-            !string.Equals(requestOrigin[0], allowedOrigin, StringComparison.Ordinal))
+        if (!HasAllowedOrigin(AllowedOriginKey))
         {
             return StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -347,14 +399,7 @@ public sealed class AuthController(
         Response.Cookies.Append(
             GoogleChallengeCookieName,
             challenge.BrowserBindingValue,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Strict,
-                Path = "/",
-                Expires = challenge.ExpiresAtUtc
-            });
+            CreateGoogleChallengeCookieOptions(challenge.ExpiresAtUtc));
 
         return Ok(new GoogleChallengeResponse
         {
@@ -362,4 +407,14 @@ public sealed class AuthController(
             ExpiresAtUtc = challenge.ExpiresAtUtc
         });
     }
+
+    private static CookieOptions CreateGoogleChallengeCookieOptions(DateTimeOffset? expiresAtUtc = null) =>
+        new()
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            Expires = expiresAtUtc
+        };
 }
