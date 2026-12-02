@@ -264,6 +264,7 @@ namespace Ecommerce_Backend
 
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
                 builder.Services.AddScoped<IBuyerRegistrationService, BuyerRegistrationService>();
+                builder.Services.AddScoped<IBuyerProfileService, BuyerProfileService>();
 
                 builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
                 builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
