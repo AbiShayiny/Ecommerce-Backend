@@ -1,4 +1,6 @@
+using System.Data;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
+using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Supplier;
 using Ecommerce_Backend.Domain.Enums.Supplier;
 using Ecommerce_Backend.Infrastructure.Data;
@@ -9,6 +11,50 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Supplier;
 
 public sealed class SupplierRepository(ApplicationDbContext dbContext) : ISupplierRepository
 {
+    public async Task<SupplierEntity?> ReplaceCollectionInformationAsync(
+        Guid applicationUserId, long tokenVersion, string address, string district, string? instructions,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+
+        // Match session validation's account, roles, and Supplier lock order.
+        var user = await dbContext.Users.FromSqlInterpolated($"""
+            SELECT * FROM [dbo].[AspNetUsers] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {applicationUserId}
+            """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (user is null || !user.IsActive || user.TokenVersion != tokenVersion ||
+            (user.LockoutEnabled && user.LockoutEnd >= DateTimeOffset.UtcNow))
+        {
+            return null;
+        }
+
+        var roles = await (from membership in dbContext.UserRoles
+                           join role in dbContext.Roles on membership.RoleId equals role.Id
+                           where membership.UserId == applicationUserId
+                           select role.Name).ToListAsync(cancellationToken);
+        if (roles.Count != 1 || roles[0] != UserRoles.Supplier)
+        {
+            return null;
+        }
+
+        var supplier = await dbContext.Suppliers.FromSqlInterpolated($"""
+            SELECT * FROM [dbo].[Suppliers] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [ApplicationUserId] = {applicationUserId}
+            """).SingleOrDefaultAsync(cancellationToken);
+        if (supplier is null || supplier.ApprovalStatus != SupplierApprovalStatus.Approved)
+        {
+            return null;
+        }
+
+        if (supplier.ReplaceCollectionInformation(address, district, instructions, DateTimeOffset.UtcNow))
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return supplier;
+    }
+
     public async Task<SupplierApprovalStatus?> ApplyApprovalDecisionAsync(
         SupplierApprovalAudit decision, CancellationToken cancellationToken)
     {

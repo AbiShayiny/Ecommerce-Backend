@@ -87,6 +87,19 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
         return (items, totalCount);
     }
 
+    public Task<PickupOrderDetails?> FindOwnedPickupAsync(
+        Guid orderId, Guid buyerUserId, CancellationToken cancellationToken) =>
+        (from order in dbContext.Orders.AsNoTracking()
+         join supplier in dbContext.Suppliers.AsNoTracking() on order.SupplierId equals supplier.Id
+         where order.Id == orderId && order.BuyerUserId == buyerUserId
+         select new PickupOrderDetails(
+             order.Id, supplier.BusinessName, order.Total, order.Currency, order.PaymentMethod, order.PaymentState,
+             order.Payment == null ? null : new OrderPaymentDetailsResponse(
+                 order.Payment.Method, order.Payment.Status, order.Payment.AmountDue, order.Payment.ConfirmedAtUtc),
+             order.IsPickupEnrolled, order.PickupCollectionAddress, order.PickupCollectionDistrict,
+             order.PickupCollectionInstructions, order.ReadyAtUtc, order.CollectedAtUtc))
+        .SingleOrDefaultAsync(cancellationToken);
+
     internal IQueryable<OrderDetailsResponse> OwnedDetails(Guid orderId, Guid buyerUserId) =>
         (from order in dbContext.Orders.AsNoTracking()
          join supplier in dbContext.Suppliers.AsNoTracking() on order.SupplierId equals supplier.Id
