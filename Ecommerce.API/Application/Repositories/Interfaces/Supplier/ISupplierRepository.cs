@@ -6,6 +6,10 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 
 public interface ISupplierRepository
 {
+    Task<SupplierEntity?> ReplaceCollectionInformationAsync(
+        Guid applicationUserId, long tokenVersion, string address, string district, string? instructions,
+        CancellationToken cancellationToken);
+
     Task<SupplierApprovalStatus?> ApplyApprovalDecisionAsync(
         SupplierApprovalAudit decision, CancellationToken cancellationToken);
 

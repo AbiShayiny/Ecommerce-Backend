@@ -8,6 +8,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ecommerce_Backend.Application.DTOs.Admin;
+using Ecommerce_Backend.Application.DTOs.Supplier;
+using Ecommerce_Backend.Application.Services.Implementations.Pickup;
+using Ecommerce_Backend.Application.Services.Interfaces.Pickup;
+using Ecommerce_Backend.Application.Repositories.Implementations.Pickup;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Pickup;
 using Ecommerce_Backend.Application.Validators.Supplier;
 using Ecommerce_Backend.Application.Validators.Product;
 using System.Threading.RateLimiting;
@@ -267,6 +272,8 @@ namespace Ecommerce_Backend
 
                 builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
                 builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
+                builder.Services.AddScoped<ISupplierCollectionInformationService, SupplierCollectionInformationService>();
+                builder.Services.AddScoped<IValidator<SupplierCollectionInformationRequest>, SupplierCollectionInformationRequestValidator>();
 
                 builder.Services.AddScoped<ICategoryRepository, CategoryRepository>();
                 builder.Services.AddScoped<ICategoryService, CategoryService>();
@@ -281,6 +288,9 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<ICheckoutService, CheckoutService>();
                 builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
                 builder.Services.AddScoped<OrderReadService>();
+                builder.Services.AddScoped<IPickupReadService, PickupReadService>();
+                builder.Services.AddScoped<IPickupWriteRepository, PickupWriteRepository>();
+                builder.Services.AddScoped<IPickupWriteService, PickupWriteService>();
                 builder.Services.AddScoped<IValidator<CheckoutRequest>, CheckoutRequestValidator>();
 
                 builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
