@@ -1,11 +1,34 @@
 using Ecommerce_Backend.Application.DTOs.Order;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Order;
+using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Domain.Enums.Payment;
 
 namespace Ecommerce_Backend.Application.Services.Implementations;
 
 public sealed class OrderReadService(IOrderReadRepository repository)
 {
+    public async Task<SupplierOrderListResponse?> ListSupplierOwnedAsync(
+        AuthenticatedJwtAccount account, BuyerOrderHistoryQuery query, CancellationToken cancellationToken)
+    {
+        var supplierId = await repository.FindEligibleSupplierIdAsync(account.UserId, account.TokenVersion, cancellationToken);
+        if (supplierId is null)
+        {
+            return null;
+        }
+
+        var (items, totalCount) = await repository.ListSupplierOwnedAsync(supplierId.Value, query, cancellationToken);
+        var totalPages = (int)(((long)totalCount + query.PageSize - 1) / query.PageSize);
+        return new SupplierOrderListResponse(items, query.Page, query.PageSize, totalCount, totalPages);
+    }
+
+    public async Task<BuyerOrderHistoryResponse> ListOwnedAsync(
+        Guid buyerUserId, BuyerOrderHistoryQuery query, CancellationToken cancellationToken)
+    {
+        var (items, totalCount) = await repository.ListOwnedAsync(buyerUserId, query, cancellationToken);
+        var totalPages = (int)(((long)totalCount + query.PageSize - 1) / query.PageSize);
+        return new BuyerOrderHistoryResponse(items, query.Page, query.PageSize, totalCount, totalPages);
+    }
+
     public async Task<OrderDetailsResponse?> FindOwnedAsync(
         Guid orderId, Guid buyerUserId, CancellationToken cancellationToken)
     {
