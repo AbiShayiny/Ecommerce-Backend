@@ -1,82 +1,23 @@
 using Ecommerce_Backend.Application.DTOs.Product;
-using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 
 namespace Ecommerce_Backend.Application.Services.Interfaces.Product
 {
-    public enum CreateProductDraftStatus
-    {
-        Created,
-        Forbidden,
-        InvalidCategory
-    }
-
-    public sealed record CreateProductDraftResult(
-        CreateProductDraftStatus Status, SupplierProductDetailResponse? Product = null);
-
-    public enum SupplierProductDetailStatus
-    {
-        Found,
-        Forbidden,
-        NotFound
-    }
-
-    public sealed record SupplierProductDetailResult(
-        SupplierProductDetailStatus Status, SupplierProductDetailResponse? Product = null);
-
-    public enum UpdateProductStatus
-    {
-        Updated,
-        Forbidden,
-        NotFound,
-        InvalidCategory,
-        StockChanged,
-        ProductSuspended,
-        PublicationRequirementsNotMet
-    }
-
-    public sealed record UpdateProductResult(
-        UpdateProductStatus Status, SupplierProductDetailResponse? Product = null);
-
-    public enum DeactivateProductStatus
-    {
-        Deactivated,
-        Forbidden,
-        NotFound,
-        InvalidPublicationTransition
-    }
-
-    public sealed record DeactivateProductResult(
-        DeactivateProductStatus Status, SupplierProductStateResponse? Product = null);
-
-    public enum PublishProductStatus
-    {
-        Published,
-        Forbidden,
-        NotFound,
-        ProductSuspended,
-        PublicationRequirementsNotMet,
-        InvalidPublicationTransition
-    }
-
-    public sealed record PublishProductResult(
-        PublishProductStatus Status, SupplierProductStateResponse? Product = null);
-
     public interface IProductService
     {
-        Task<PublishProductResult> PublishOwnedAsync(
-            int productId, AuthenticatedJwtAccount account, CancellationToken cancellationToken);
-
-        Task<DeactivateProductResult> DeactivateOwnedAsync(
-            int productId, AuthenticatedJwtAccount account, CancellationToken cancellationToken);
-
-        Task<UpdateProductResult> UpdateOwnedAsync(
-            int productId,
-            AuthenticatedJwtAccount account,
-            UpdateProductRequest request,
-            CancellationToken cancellationToken);
-
-        Task<CreateProductDraftResult> CreateDraftAsync(
-            AuthenticatedJwtAccount account,
+        /// <summary>
+        /// Creates a Draft for a Supplier verified through the shared Auth and eligibility contracts.
+        /// Checks category existence and assignment eligibility, sets the server-generated UTC creation time,
+        /// maps validated specifications, and returns the persisted product.
+        /// </summary>
+        /// <param name="supplierId">The verified Supplier ID supplied by the authoritative identity integration.</param>
+        /// <param name="request">Client-supplied draft fields. Ownership comes from the verified Supplier ID.</param>
+        /// <param name="cancellationToken">Token for cancelling the operation.</param>
+        /// <returns>
+        /// The persisted response, or null for a missing or ineligible category.
+        /// Authentication and unexpected database failures use their respective error paths.
+        /// </returns>
+        Task<SupplierProductResponse?> CreateDraftAsync(
+            int supplierId,
             CreateProductRequest request,
             CancellationToken cancellationToken);
 
@@ -88,22 +29,36 @@ namespace Ecommerce_Backend.Application.Services.Interfaces.Product
             ProductListQuery query,
             CancellationToken cancellationToken);
 
+        /// <summary>
+        /// Returns public details for anonymous callers and permits verified suppliers to view their own drafts.
+        /// Returns null for missing or inaccessible products, including drafts owned by another supplier.
+        /// The controller must set Cache-Control: private, no-store unless a separate caching design is approved.
+        /// </summary>
+        /// <param name="productId">The requested Product ID.</param>
+        /// <param name="viewerSupplierId">The verified Supplier ID, or null when none is available.</param>
+        /// <param name="cancellationToken">Token for cancelling the operation.</param>
+        Task<ProductDetailResponse?> GetDetailAsync(
+            int productId,
+            int? viewerSupplierId,
+            CancellationToken cancellationToken);
+
         /// <summary>Returns public details for the product, or null when missing or ineligible.</summary>
         Task<ProductDetailResponse?> GetPublicDetailAsync(
             int productId,
             CancellationToken cancellationToken);
 
         /// <summary>
-        /// Resolves the eligible Supplier from the authenticated account and reads their Product.
+        /// Returns details scoped to the Supplier ID obtained through verified authentication,
+        /// or null when the product is missing or inaccessible.
         /// </summary>
-        Task<SupplierProductDetailResult> GetOwnedDetailAsync(
+        Task<SupplierProductDetailResponse?> GetOwnedDetailAsync(
             int productId,
-            AuthenticatedJwtAccount account,
+            int supplierId,
             CancellationToken cancellationToken);
 
-        /// <summary>Returns the authenticated Supplier's page, or null when the Supplier is ineligible.</summary>
-        Task<SupplierProductPageResponse?> ListOwnedProductsAsync(
-            AuthenticatedJwtAccount account,
+        /// <summary>Returns the requested page for a Supplier identified through verified authentication.</summary>
+        Task<SupplierProductPageResponse> ListOwnedProductsAsync(
+            int supplierId,
             SupplierProductListQuery query,
             CancellationToken cancellationToken);
     }

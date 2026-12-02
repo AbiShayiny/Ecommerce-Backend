@@ -24,7 +24,6 @@ namespace Ecommerce_Backend.Application.Validators.Product
                 .Must(ProductPriceRules.IsValid)
                 .WithMessage("Price must be positive and exactly representable as decimal(18,2).");
             RuleFor(request => request.StockQuantity).GreaterThanOrEqualTo(0);
-            RuleFor(request => request.ExpectedStockQuantity).GreaterThanOrEqualTo(0);
             RuleFor(request => request.WarrantyDurationMonths).InclusiveBetween(0, 120);
 
             RuleFor(request => request.Specifications)

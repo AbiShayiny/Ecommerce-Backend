@@ -19,10 +19,8 @@ namespace Ecommerce_Backend.Application.Validators.Product
             RuleFor(query => query.PageSize).InclusiveBetween(1, 100);
             RuleFor(query => query.CategoryId).GreaterThan(0);
 
-            RuleFor(query => query.MinPrice).Must(IsPriceBound)
-                .WithMessage("Minimum price must be nonnegative and exactly representable as decimal(18,2).");
-            RuleFor(query => query.MaxPrice).Must(IsPriceBound)
-                .WithMessage("Maximum price must be nonnegative and exactly representable as decimal(18,2).");
+            RuleFor(query => query.MinPrice).GreaterThanOrEqualTo(0m);
+            RuleFor(query => query.MaxPrice).GreaterThanOrEqualTo(0m);
             RuleFor(query => query.MinPrice)
                 .LessThanOrEqualTo(query => query.MaxPrice)
                 .When(query => query.MinPrice.HasValue && query.MaxPrice.HasValue);
@@ -32,8 +30,5 @@ namespace Ecommerce_Backend.Application.Validators.Product
                 .Must(sort => AllowedSorts.Contains(sort))
                 .WithMessage("Sort must be newest, priceAsc, priceDesc, or nameAsc.");
         }
-
-        private static bool IsPriceBound(decimal? price) =>
-            price is null or 0m || ProductPriceRules.IsValid(price.Value);
     }
 }
