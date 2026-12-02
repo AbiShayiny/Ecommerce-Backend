@@ -20,7 +20,6 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// </summary>
         Task<(IReadOnlyList<ProductSummaryResponse> Items, int TotalCount)> ListPublishedAsync(
             ProductListQuery query,
-            int[] eligibleCategoryIds,
             CancellationToken cancellationToken);
 
         /// <summary>
@@ -28,7 +27,25 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// </summary>
         Task<ProductDetailResponse?> GetPublishedDetailAsync(
             int productId,
-            int[] eligibleCategoryIds,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Returns a draft scoped by Product ID, verified Supplier ID, Draft status, and approved Supplier eligibility.
+        /// Returns null for a missing or inaccessible draft, including drafts owned by another supplier.
+        /// </summary>
+        Task<ProductDetailResponse?> GetOwnedDraftDetailAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Returns a read-only, untracked Product aggregate with complete Specifications and Images
+        /// for the requested ID when its lifecycle is Published and its moderation status is Active.
+        /// Returns null for missing or ineligible products. Supplier and Category visibility checks
+        /// are deferred until their authoritative contracts are available.
+        /// </summary>
+        Task<ProductEntity?> GetPublicDetailProductAsync(
+            int productId,
             CancellationToken cancellationToken);
 
         /// <summary>
@@ -43,12 +60,14 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             CancellationToken cancellationToken);
 
         /// <summary>
-        /// Counts and projects the requested Supplier's filtered scalar Product page in SQL.
+        /// Returns the requested page of untracked Products with complete Specifications loaded.
+        /// Images are unnecessary for this response. Applies the verified Supplier ID and all
+        /// other filters in the database before counting and paging.
         /// </summary>
         /// <remarks>
         /// Search matches Name or Description. CategoryId filters by category, and MinPrice
-        /// and MaxPrice apply independent inclusive bounds. Publication and moderation filters
-        /// each apply only when provided.
+        /// and MaxPrice apply independent inclusive bounds. Apply the lifecycle Status filter
+        /// only when supplied and include all moderation states, including Suspended.
         /// Availability filters StockQuantity using greater than zero for inStock, zero for
         /// outOfStock, and no stock filter for all. Apply CreatedFrom and CreatedTo independently
         /// to CreatedAt using the date boundaries and timezone agreed during persistence integration.
@@ -59,21 +78,20 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// <param name="supplierId">The Supplier ID obtained through verified authentication.</param>
         /// <param name="query">Validated supplier list filters and pagination.</param>
         /// <param name="cancellationToken">The cancellation token for the lookup.</param>
-        Task<(IReadOnlyList<SupplierProductListItemResponse> Items, int TotalCount)> ListOwnedProductsAsync(
+        Task<(IReadOnlyList<ProductEntity> Items, int TotalCount)> ListOwnedProductsAsync(
             int supplierId,
             SupplierProductListQuery query,
             CancellationToken cancellationToken);
 
-        /// <summary>Locks the Supplier's Product for a scalar write inside the caller's transaction.</summary>
-        Task<ProductEntity?> LockOwnedProductAsync(int productId, int supplierId, CancellationToken cancellationToken);
-
         /// <summary>
-        /// Locks and returns the tracked Product and its Specifications and Images for a supplier update.
-        /// Returns null when the Product is missing or inaccessible.
+        /// Returns a tracked Product entity with complete Specifications loaded for in-place updates
+        /// and row removal through EF relationship tracking. Returns null when missing or inaccessible.
         /// </summary>
         /// <remarks>
         /// Match both the Product ID and verified Supplier ID in the database query regardless of
-        /// lifecycle or moderation state. The caller must own the write transaction.
+        /// lifecycle or moderation state. Preserve existing specification identities and foreign keys.
+        /// Images are unnecessary for this lookup. Scalar edits and specification replacements must
+        /// commit atomically under the shared persistence convention. The save contract is deferred.
         /// </remarks>
         /// <param name="productId">The Product ID to look up.</param>
         /// <param name="supplierId">The Supplier ID obtained through verified authentication.</param>

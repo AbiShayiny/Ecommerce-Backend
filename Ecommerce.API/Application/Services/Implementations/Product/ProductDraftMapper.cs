@@ -21,8 +21,8 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             return new ProductEntity
             {
                 SupplierId = supplierId,
-                Name = request.Name.Trim(),
-                Description = request.Description.Trim(),
+                Name = request.Name,
+                Description = request.Description,
                 CategoryId = request.CategoryId,
                 Price = request.Price,
                 StockQuantity = request.StockQuantity,
