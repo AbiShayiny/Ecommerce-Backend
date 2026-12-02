@@ -23,7 +23,12 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
                         orderby order.Id
                         select new BuyerOrderSummary(
                             order.Id, supplier.BusinessName, order.Total, order.Currency, order.PaymentState,
-                            order.PaymentMethod, order.Payment == null ? (PaymentStatus?)null : order.Payment.Status);
+                            order.PaymentMethod, order.Payment == null ? (PaymentStatus?)null : order.Payment.Status,
+                            order.CreatedAtUtc.HasValue ? order.CreatedAtUtc.Value.UtcDateTime : null,
+                            OrderEntity.GetFulfillmentProgress(order.IsPickupEnrolled, order.PreparingAtUtc, order.ReadyAtUtc, order.CollectedAtUtc).ToString(),
+                            order.PreparingAtUtc.HasValue ? order.PreparingAtUtc.Value.UtcDateTime : null,
+                            order.ReadyAtUtc.HasValue ? order.ReadyAtUtc.Value.UtcDateTime : null,
+                            order.CollectedAtUtc.HasValue ? order.CollectedAtUtc.Value.UtcDateTime : null);
         return await ReadPageAsync(orders, summaries, query, cancellationToken);
     }
 
@@ -44,7 +49,12 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
         var orders = Filter(dbContext.Orders.AsNoTracking().Where(order => order.SupplierId == supplierId), query);
         var summaries = orders.OrderBy(order => order.Id).Select(order => new SupplierOrderSummary(
             order.Id, order.Total, order.Currency, order.PaymentState, order.PaymentMethod,
-            order.Payment == null ? null : order.Payment.Status));
+            order.Payment == null ? null : order.Payment.Status,
+            order.CreatedAtUtc.HasValue ? order.CreatedAtUtc.Value.UtcDateTime : null,
+            OrderEntity.GetFulfillmentProgress(order.IsPickupEnrolled, order.PreparingAtUtc, order.ReadyAtUtc, order.CollectedAtUtc).ToString(),
+            order.PreparingAtUtc.HasValue ? order.PreparingAtUtc.Value.UtcDateTime : null,
+            order.ReadyAtUtc.HasValue ? order.ReadyAtUtc.Value.UtcDateTime : null,
+            order.CollectedAtUtc.HasValue ? order.CollectedAtUtc.Value.UtcDateTime : null));
         return ReadPageAsync(orders, summaries, query, cancellationToken);
     }
 
@@ -114,6 +124,11 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
              order.Payment == null ? null : new OrderPaymentDetailsResponse(
                  order.Payment.Method, order.Payment.Status, order.Payment.AmountDue, order.Payment.ConfirmedAtUtc),
              order.Items.OrderBy(item => item.ProductId).Select(item => new OrderItemResponse(
-                 item.ProductId, item.ProductName, item.Quantity, item.UnitPrice, item.LineTotal)).ToList()))
+                 item.ProductId, item.ProductName, item.Quantity, item.UnitPrice, item.LineTotal)).ToList(),
+             order.CreatedAtUtc.HasValue ? order.CreatedAtUtc.Value.UtcDateTime : null,
+             OrderEntity.GetFulfillmentProgress(order.IsPickupEnrolled, order.PreparingAtUtc, order.ReadyAtUtc, order.CollectedAtUtc).ToString(),
+             order.PreparingAtUtc.HasValue ? order.PreparingAtUtc.Value.UtcDateTime : null,
+             order.ReadyAtUtc.HasValue ? order.ReadyAtUtc.Value.UtcDateTime : null,
+             order.CollectedAtUtc.HasValue ? order.CollectedAtUtc.Value.UtcDateTime : null))
         .AsSingleQuery();
 }

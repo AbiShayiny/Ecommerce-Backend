@@ -9,7 +9,12 @@ public sealed record SupplierOrderSummary(
     string Currency,
     OrderPaymentState OrderPaymentState,
     PaymentMethod PaymentMethod,
-    PaymentStatus? PaymentStatus);
+    PaymentStatus? PaymentStatus,
+    DateTime? CreatedAtUtc,
+    string FulfillmentProgress,
+    DateTime? PreparingAtUtc,
+    DateTime? ReadyAtUtc,
+    DateTime? CollectedAtUtc);
 
 public sealed record SupplierOrderListResponse(
     IReadOnlyList<SupplierOrderSummary> Items,

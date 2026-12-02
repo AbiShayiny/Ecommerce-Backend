@@ -10,7 +10,12 @@ public sealed record BuyerOrderSummary(
     string Currency,
     OrderPaymentState OrderPaymentState,
     PaymentMethod PaymentMethod,
-    PaymentStatus? PaymentStatus);
+    PaymentStatus? PaymentStatus,
+    DateTime? CreatedAtUtc,
+    string FulfillmentProgress,
+    DateTime? PreparingAtUtc,
+    DateTime? ReadyAtUtc,
+    DateTime? CollectedAtUtc);
 
 public sealed record BuyerOrderHistoryResponse(
     IReadOnlyList<BuyerOrderSummary> Items,
