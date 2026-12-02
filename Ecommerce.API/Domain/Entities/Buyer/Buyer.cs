@@ -1,0 +1,14 @@
+using Ecommerce_Backend.Domain.Entities.Identity;
+
+namespace Ecommerce_Backend.Domain.Entities.Buyer;
+
+public sealed class Buyer
+{
+    public int Id { get; set; }
+    public string? FullName { get; set; }
+    public Guid ApplicationUserId { get; set; }
+    public string? Phone { get; set; }
+    public string? Address { get; set; }
+    public string? District { get; set; }
+    public ApplicationUser ApplicationUser { get; private set; } = null!;
+}

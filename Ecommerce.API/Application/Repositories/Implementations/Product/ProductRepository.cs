@@ -1,0 +1,322 @@
+using Ecommerce_Backend.Application.DTOs.Product;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
+using Ecommerce_Backend.Application.Services.Implementations.Product;
+using Ecommerce_Backend.Domain.Entities.Product;
+using Ecommerce_Backend.Domain.Enums.Product;
+using Ecommerce_Backend.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
+
+namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
+{
+    public sealed class ProductRepository : IProductCheckoutInventory, IProductModerationRepository
+    {
+        private readonly ApplicationDbContext _dbContext;
+
+        public ProductRepository(ApplicationDbContext dbContext)
+        {
+            ArgumentNullException.ThrowIfNull(dbContext);
+            _dbContext = dbContext;
+        }
+
+        public async Task<ProductEntity> AddDraftAsync(
+            ProductEntity draft,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(draft);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await _dbContext.Set<ProductEntity>().AddAsync(draft, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return draft;
+        }
+
+        public async Task<(IReadOnlyList<ProductSummaryResponse> Items, int TotalCount)> ListPublishedAsync(
+            ProductListQuery query,
+            CancellationToken cancellationToken)
+        {
+            var products = PublicProducts();
+            if (query.Search is { } search)
+            {
+                products = products.Where(product => product.Name.Contains(search) || product.Description.Contains(search));
+            }
+
+            if (query.CategoryId is { } categoryId)
+            {
+                products = products.Where(product => product.CategoryId == categoryId);
+            }
+
+            if (query.MinPrice is { } minPrice)
+            {
+                products = products.Where(product => product.Price >= minPrice);
+            }
+
+            if (query.MaxPrice is { } maxPrice)
+            {
+                products = products.Where(product => product.Price <= maxPrice);
+            }
+
+            var totalCount = await products.CountAsync(cancellationToken);
+            var offset = ((long)query.Page - 1) * query.PageSize;
+            if (offset >= totalCount)
+            {
+                return (Array.Empty<ProductSummaryResponse>(), totalCount);
+            }
+
+            var ordered = query.Sort switch
+            {
+                ProductListQuery.NewestSort => products.OrderByDescending(product => product.CreatedAt),
+                ProductListQuery.PriceAscendingSort => products.OrderBy(product => product.Price),
+                ProductListQuery.PriceDescendingSort => products.OrderByDescending(product => product.Price),
+                ProductListQuery.NameAscendingSort => products.OrderBy(product => product.Name),
+                _ => throw new ArgumentException("Unsupported product sort.", nameof(query))
+            };
+
+            var items = await ordered.ThenBy(product => product.Id)
+                .Skip((int)offset)
+                .Take(query.PageSize)
+                .Select(product => new ProductSummaryResponse
+                {
+                    Id = product.Id,
+                    Name = product.Name,
+                    CategoryId = product.CategoryId,
+                    Price = product.Price,
+                    IsInStock = product.StockQuantity > 0,
+                    WarrantyDurationMonths = product.WarrantyDurationMonths,
+                    CreatedAt = product.CreatedAt
+                })
+                .ToListAsync(cancellationToken);
+
+            return (items, totalCount);
+        }
+
+        public async Task<ProductDetailResponse?> GetPublishedDetailAsync(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            var product = await GetPublicDetailProductAsync(productId, cancellationToken);
+            return product is null ? null : PublicProductDetailMapper.Map(product);
+        }
+
+        public Task<ProductEntity?> GetPublicDetailProductAsync(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            return PublicProducts()
+                .Include(product => product.Specifications)
+                .Include(product => product.Images)
+                .AsSingleQuery()
+                .SingleOrDefaultAsync(product => product.Id == productId, cancellationToken);
+        }
+
+        public Task<ProductEntity?> GetOwnedDetailProductAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken)
+        {
+            return _dbContext.Set<ProductEntity>()
+                .AsNoTracking()
+                .Include(product => product.Specifications)
+                .Include(product => product.Images)
+                .AsSingleQuery()
+                .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
+        }
+
+        public Task<ProductEntity?> GetOwnedProductForUpdateAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken)
+        {
+            return _dbContext.Set<ProductEntity>()
+                .AsTracking()
+                .Include(product => product.Specifications)
+                .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
+        }
+
+        public Task<ProductEntity?> GetOwnedProductForImageManagementAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken)
+        {
+            return _dbContext.Set<ProductEntity>()
+                .AsTracking()
+                .Include(product => product.Images)
+                .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
+        }
+
+        public Task<ProductEntity?> GetProductForImageModerationAsync(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            return _dbContext.Set<ProductEntity>()
+                .AsTracking()
+                .Include(product => product.Images)
+                .SingleOrDefaultAsync(product => product.Id == productId, cancellationToken);
+        }
+
+        public Task<ProductEntity?> GetProductForAdminModerationAsync(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            return _dbContext.Set<ProductEntity>()
+                .AsTracking()
+                .SingleOrDefaultAsync(product => product.Id == productId, cancellationToken);
+        }
+
+        public async Task<(IReadOnlyList<ProductEntity> Items, int TotalCount)> ListOwnedProductsAsync(
+            int supplierId,
+            SupplierProductListQuery query,
+            CancellationToken cancellationToken)
+        {
+            var products = _dbContext.Set<ProductEntity>()
+                .AsNoTracking()
+                .Where(product => product.SupplierId == supplierId);
+
+            if (query.Search is { } search)
+            {
+                products = products.Where(product => product.Name.Contains(search) || product.Description.Contains(search));
+            }
+
+            if (query.CategoryId is { } categoryId)
+            {
+                products = products.Where(product => product.CategoryId == categoryId);
+            }
+
+            if (query.MinPrice is { } minPrice)
+            {
+                products = products.Where(product => product.Price >= minPrice);
+            }
+
+            if (query.MaxPrice is { } maxPrice)
+            {
+                products = products.Where(product => product.Price <= maxPrice);
+            }
+
+            if (query.Status is { } status)
+            {
+                products = products.Where(product => product.Status == status);
+            }
+
+            products = query.Availability switch
+            {
+                SupplierProductListQuery.AllAvailability => products,
+                SupplierProductListQuery.InStockAvailability => products.Where(product => product.StockQuantity > 0),
+                SupplierProductListQuery.OutOfStockAvailability => products.Where(product => product.StockQuantity == 0),
+                _ => throw new ArgumentException("Unsupported stock availability.", nameof(query))
+            };
+
+            var (lowerUtc, upperUtc) = GetCreationDateBounds(query.CreatedFrom, query.CreatedTo);
+            if (lowerUtc is { } lower)
+            {
+                products = products.Where(product => product.CreatedAt >= lower);
+            }
+
+            if (upperUtc is { } upper)
+            {
+                products = products.Where(product => product.CreatedAt < upper);
+            }
+
+            var totalCount = await products.CountAsync(cancellationToken);
+            var offset = ((long)query.Page - 1) * query.PageSize;
+            if (offset >= totalCount)
+            {
+                return (Array.Empty<ProductEntity>(), totalCount);
+            }
+
+            var ordered = query.Sort switch
+            {
+                ProductListQuery.NewestSort => products.OrderByDescending(product => product.CreatedAt),
+                ProductListQuery.PriceAscendingSort => products.OrderBy(product => product.Price),
+                ProductListQuery.PriceDescendingSort => products.OrderByDescending(product => product.Price),
+                ProductListQuery.NameAscendingSort => products.OrderBy(product => product.Name),
+                _ => throw new ArgumentException("Unsupported product sort.", nameof(query))
+            };
+
+            var items = await ordered.ThenBy(product => product.Id)
+                .Skip((int)offset)
+                .Take(query.PageSize)
+                .Include(product => product.Specifications)
+                .ToListAsync(cancellationToken);
+
+            return (items, totalCount);
+        }
+
+        private static (DateTime? LowerUtc, DateTime? UpperUtc) GetCreationDateBounds(
+            DateOnly? createdFrom,
+            DateOnly? createdTo)
+        {
+            if (createdFrom is null && createdTo is null)
+            {
+                return (null, null);
+            }
+
+            var colombo = TimeZoneInfo.FindSystemTimeZoneById("Asia/Colombo");
+            DateTime MidnightUtc(DateOnly date) =>
+                TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), colombo);
+
+            DateTime? lower = createdFrom switch
+            {
+                null => null,
+                var date when date == DateOnly.MinValue => DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
+                { } date => MidnightUtc(date)
+            };
+
+            // The next local midnight after MaxValue is unrepresentable, but its UTC instant
+            // is representable because Colombo is ahead of UTC at that boundary.
+            DateTime? upper = createdTo switch
+            {
+                null => null,
+                var date when date == DateOnly.MaxValue => MidnightUtc(DateOnly.MaxValue).AddDays(1),
+                { } date => MidnightUtc(date.AddDays(1))
+            };
+
+            return (lower, upper);
+        }
+
+        public async Task<ProductModerationStatus?> ModerateAsync(
+            int productId, Func<ProductEntity, ProductModerationAudit?> decide, CancellationToken cancellationToken)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var product = await ProductsWithUpdateLock(productId).AsTracking().SingleOrDefaultAsync(cancellationToken);
+            if (product is null)
+            {
+                return null;
+            }
+
+            var audit = decide(product);
+            if (audit is not null)
+            {
+                _dbContext.ProductModerationAudits.Add(audit);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return product.ModerationStatus;
+        }
+
+        public Task<ProductEntity?> LockForCheckoutAsync(int productId, CancellationToken cancellationToken) =>
+            ProductsWithUpdateLock(productId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+
+        private IQueryable<ProductEntity> ProductsWithUpdateLock(int productId) =>
+            _dbContext.Set<ProductEntity>().FromSqlInterpolated($"""
+                SELECT * FROM [dbo].[Product] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {productId}
+                """);
+
+        public async Task<bool> TryConsumeCheckoutStockAsync(
+            int productId, int quantity, CancellationToken cancellationToken)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+            return await _dbContext.Set<ProductEntity>()
+                .Where(product => product.Id == productId && product.StockQuantity >= quantity &&
+                    product.Status == ProductStatus.Published &&
+                    product.ModerationStatus == ProductModerationStatus.Active)
+                .ExecuteUpdateAsync(update => update.SetProperty(
+                    product => product.StockQuantity, product => product.StockQuantity - quantity), cancellationToken) == 1;
+        }
+
+        private IQueryable<ProductEntity> PublicProducts() => _dbContext.Set<ProductEntity>()
+            .AsNoTracking()
+            .Where(product => product.Status == ProductStatus.Published
+                && product.ModerationStatus == ProductModerationStatus.Active);
+    }
+}
