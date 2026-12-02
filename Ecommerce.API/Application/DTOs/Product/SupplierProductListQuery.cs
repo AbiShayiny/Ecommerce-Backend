@@ -23,7 +23,9 @@ namespace Ecommerce_Backend.Application.DTOs.Product
         public decimal? MaxPrice { get; set; }
         public string Sort { get; set; } = ProductListQuery.NewestSort;
         public ProductStatus? Status { get; set; }
+        public ProductModerationStatus? ModerationStatus { get; set; }
         public string Availability { get; set; } = AllAvailability;
+        public bool? InStock { get; set; }
         public DateOnly? CreatedFrom { get; set; }
         public DateOnly? CreatedTo { get; set; }
     }

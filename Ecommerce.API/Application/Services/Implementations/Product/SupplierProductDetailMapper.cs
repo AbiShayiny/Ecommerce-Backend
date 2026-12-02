@@ -6,7 +6,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
 {
     public static class SupplierProductDetailMapper
     {
-        public static SupplierProductDetailResponse Map(ProductEntity product)
+        public static SupplierProductDetailResponse Map(ProductEntity product, ProductCategorySummary? category = null)
         {
             ArgumentNullException.ThrowIfNull(product);
 
@@ -15,6 +15,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
                 Id = product.Id,
                 SupplierId = product.SupplierId,
                 CategoryId = product.CategoryId,
+                Category = category,
                 Name = product.Name,
                 Description = product.Description,
                 Price = product.Price,
@@ -25,9 +26,12 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
                 SuspensionReason = product.ModerationStatus == ProductModerationStatus.Suspended
                     ? product.SuspensionReason
                     : null,
-                CreatedAt = product.CreatedAt,
-                UpdatedAt = product.UpdatedAt,
-                Specifications = product.Specifications.Select(ProductSpecificationMapper.ToDto).ToArray(),
+                CreatedAt = DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc),
+                UpdatedAt = product.UpdatedAt is { } updatedAt
+                    ? DateTime.SpecifyKind(updatedAt, DateTimeKind.Utc)
+                    : null,
+                Specifications = product.Specifications.OrderBy(specification => specification.Id)
+                    .Select(ProductSpecificationMapper.ToDto).ToArray(),
                 Images = ProductImageMapper.MapSupplierImages(product)
             };
         }
