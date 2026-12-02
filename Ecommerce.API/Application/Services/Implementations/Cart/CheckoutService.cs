@@ -82,11 +82,21 @@ public sealed class CheckoutService(
         }
 
         var supplierIds = lines.Select(line => line.Product.SupplierId).Distinct().Order().ToArray();
-        var eligibleSuppliers = (await dbContext.Suppliers
+        var suppliers = await dbContext.Suppliers.AsNoTracking()
             .Where(supplier => supplierIds.Contains(supplier.Id) &&
                 supplier.ApprovalStatus == SupplierApprovalStatus.Approved && supplier.ApplicationUser.IsActive)
-            .Select(supplier => supplier.Id).ToListAsync(cancellationToken)).ToHashSet();
-        var orders = PlanOrders(buyerUserId, idempotencyKey, currency, request.PaymentMethod, lines, eligibleSuppliers);
+            .Select(supplier => new
+            {
+                supplier.Id, supplier.CollectionAddress, supplier.CollectionDistrict,
+                supplier.CollectionInstructions, supplier.CollectionDetailsAttestedAtUtc
+            }).ToListAsync(cancellationToken);
+        var pickupBySupplier = suppliers.ToDictionary(supplier => supplier.Id, supplier =>
+            supplier.CollectionDetailsAttestedAtUtc.HasValue &&
+            !string.IsNullOrWhiteSpace(supplier.CollectionAddress) &&
+            !string.IsNullOrWhiteSpace(supplier.CollectionDistrict)
+                ? new OrderPickupSnapshot(supplier.CollectionAddress, supplier.CollectionDistrict, supplier.CollectionInstructions)
+                : null);
+        var orders = PlanOrders(buyerUserId, idempotencyKey, currency, request.PaymentMethod, lines, pickupBySupplier);
         if (orders is null)
         {
             return new(CheckoutStatus.Conflict);
@@ -128,7 +138,8 @@ public sealed class CheckoutService(
 
     internal static IReadOnlyList<Order>? PlanOrders(
         Guid buyerUserId, Guid checkoutKey, string currency, PaymentMethod method,
-        IReadOnlyList<(CartItem Item, ProductEntity Product)> lines, IReadOnlySet<int> eligibleSuppliers)
+        IReadOnlyList<(CartItem Item, ProductEntity Product)> lines,
+        IReadOnlyDictionary<int, OrderPickupSnapshot?> pickupBySupplier)
     {
         if (lines.Count == 0 || lines.Select(line => line.Item.ProductId).Distinct().Count() != lines.Count)
         {
@@ -140,7 +151,7 @@ public sealed class CheckoutService(
             if (item.BuyerUserId != buyerUserId || item.ProductId != product.Id ||
                 item.Quantity <= 0 || product.StockQuantity < item.Quantity ||
                 product.Status != ProductStatus.Published || product.ModerationStatus != ProductModerationStatus.Active ||
-                !eligibleSuppliers.Contains(product.SupplierId) || product.Price < 0 ||
+                !pickupBySupplier.ContainsKey(product.SupplierId) || product.Price < 0 ||
                 product.Price > MaximumOrderTotal / item.Quantity || decimal.Round(product.Price, 2) != product.Price)
             {
                 return null;
@@ -157,7 +168,8 @@ public sealed class CheckoutService(
                 return null;
             }
 
-            orders.Add(Order.FromCheckout(buyerUserId, group.Key, currency, method, checkoutKey, snapshots));
+            orders.Add(Order.FromCheckout(
+                buyerUserId, group.Key, currency, method, checkoutKey, snapshots, pickupBySupplier[group.Key]));
         }
 
         return orders;

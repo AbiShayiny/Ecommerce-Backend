@@ -318,17 +318,42 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.Property<Guid?>("CheckoutKey")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("CollectedAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(3)
                         .IsUnicode(false)
                         .HasColumnType("varchar(3)");
 
+                    b.Property<bool>("IsPickupEnrolled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("PaymentMethod")
                         .HasColumnType("int");
 
                     b.Property<int>("PaymentState")
                         .HasColumnType("int");
+
+                    b.Property<string>("PickupCollectionAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("PickupCollectionDistrict")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PickupCollectionInstructions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset?>("ReadyAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
 
                     b.Property<int>("SupplierId")
                         .HasColumnType("int");
@@ -345,7 +370,14 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .IsUnique()
                         .HasFilter("[CheckoutKey] IS NOT NULL");
 
-                    b.ToTable("Orders", "dbo");
+                    b.ToTable("Orders", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_Orders_PickupEnrollment", "[IsPickupEnrolled] = 1\r\nOR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL\r\n    AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL AND [CollectedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_Orders_PickupSnapshot", "([PickupCollectionAddress] IS NOT NULL AND [PickupCollectionDistrict] IS NOT NULL)\r\nOR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL\r\n    AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_Orders_PickupTimestamps", "[CollectedAtUtc] IS NULL OR ([ReadyAtUtc] IS NOT NULL AND [CollectedAtUtc] >= [ReadyAtUtc])");
+                        });
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Order.OrderItem", b =>
@@ -587,6 +619,22 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("CollectionAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("CollectionDetailsAttestedAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<string>("CollectionDistrict")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("CollectionInstructions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("District")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -604,7 +652,12 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasIndex("ApplicationUserId")
                         .IsUnique();
 
-                    b.ToTable("Suppliers");
+                    b.ToTable("Suppliers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Suppliers_CollectionAttestation", "([CollectionAddress] IS NULL AND [CollectionDistrict] IS NULL AND [CollectionDetailsAttestedAtUtc] IS NULL)\r\nOR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Suppliers_CollectionInstructions", "[CollectionInstructions] IS NULL OR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierApprovalAudit", b =>
