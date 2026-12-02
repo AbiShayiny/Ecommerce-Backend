@@ -11,7 +11,12 @@ public sealed record OrderDetailsResponse(
     decimal Total,
     string Currency,
     OrderPaymentDetailsResponse? Payment,
-    IReadOnlyList<OrderItemResponse> Items)
+    IReadOnlyList<OrderItemResponse> Items,
+    DateTime? CreatedAtUtc,
+    string FulfillmentProgress,
+    DateTime? PreparingAtUtc,
+    DateTime? ReadyAtUtc,
+    DateTime? CollectedAtUtc)
 {
     public PaymentInstructionsResponse? PaymentInstructions { get; init; }
 }

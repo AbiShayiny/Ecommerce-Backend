@@ -159,6 +159,7 @@ public sealed class CheckoutService(
         }
 
         var orders = new List<Order>();
+        var placedAt = DateTimeOffset.UtcNow;
         foreach (var group in lines.GroupBy(line => line.Product.SupplierId).OrderBy(group => group.Key))
         {
             var snapshots = group.Select(line => new OrderItem(
@@ -169,7 +170,7 @@ public sealed class CheckoutService(
             }
 
             orders.Add(Order.FromCheckout(
-                buyerUserId, group.Key, currency, method, checkoutKey, snapshots, pickupBySupplier[group.Key]));
+                buyerUserId, group.Key, currency, method, checkoutKey, snapshots, pickupBySupplier[group.Key], placedAt));
         }
 
         return orders;

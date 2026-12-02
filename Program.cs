@@ -299,7 +299,9 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
                 builder.Services.AddScoped<OrderReadService>();
                 builder.Services.AddScoped<IPickupReadService, PickupReadService>();
-                builder.Services.AddScoped<IPickupWriteRepository, PickupWriteRepository>();
+                builder.Services.AddScoped<PickupWriteRepository>();
+                builder.Services.AddScoped<IPickupWriteRepository>(services => services.GetRequiredService<PickupWriteRepository>());
+                builder.Services.AddScoped<IOrderProgressRepository>(services => services.GetRequiredService<PickupWriteRepository>());
                 builder.Services.AddScoped<IPickupWriteService, PickupWriteService>();
                 builder.Services.AddScoped<IValidator<CheckoutRequest>, CheckoutRequestValidator>();
 
