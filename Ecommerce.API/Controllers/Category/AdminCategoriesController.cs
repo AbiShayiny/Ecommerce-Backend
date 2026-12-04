@@ -58,6 +58,22 @@ public sealed class AdminCategoriesController(
         return result.Category is { } category ? Ok(category) : WriteError(result);
     }
 
+    [HttpPatch("{id:int}/deactivate")]
+    public async Task<ActionResult<CategoryResponse>> Deactivate(
+        int id, CancellationToken cancellationToken)
+    {
+        var result = await categoryService.DeactivateAsync(id, cancellationToken);
+        return result.Category is { } category ? Ok(category) : WriteError(result);
+    }
+
+    [HttpPatch("{id:int}/reactivate")]
+    public async Task<ActionResult<CategoryResponse>> Reactivate(
+        int id, CancellationToken cancellationToken)
+    {
+        var result = await categoryService.ReactivateAsync(id, cancellationToken);
+        return result.Category is { } category ? Ok(category) : WriteError(result);
+    }
+
     private ActionResult InvalidRequest(ValidationResult validation)
     {
         foreach (var failure in validation.Errors)

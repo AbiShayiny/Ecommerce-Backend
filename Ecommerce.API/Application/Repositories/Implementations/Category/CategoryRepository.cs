@@ -23,4 +23,35 @@ public sealed class CategoryRepository(ApplicationDbContext dbContext) : ICatego
     public void Add(CategoryEntity category) => dbContext.Set<CategoryEntity>().Add(category);
 
     public Task SaveAsync(CancellationToken cancellationToken) => dbContext.SaveChangesAsync(cancellationToken);
+
+    public Task<bool> HasChildrenAsync(int categoryId, CancellationToken cancellationToken) =>
+        dbContext.Set<CategoryEntity>().AsNoTracking()
+            .AnyAsync(category => category.ParentId == categoryId, cancellationToken);
+
+    public async Task<IReadOnlyList<int>> GetEligibleSubcategoryIdsAsync(
+        IReadOnlyCollection<int> categoryIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(categoryIds);
+        cancellationToken.ThrowIfCancellationRequested();
+        var requestedIds = categoryIds.Distinct().ToArray();
+        if (requestedIds.Length == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        return await dbContext.Set<CategoryEntity>().AsNoTracking()
+            .Where(category => requestedIds.Contains(category.Id)
+                && category.ParentId != null
+                && category.IsActive
+                && category.ParentCategory != null
+                && category.ParentCategory.ParentId != null
+                && category.ParentCategory.ParentCategory != null
+                && category.ParentCategory.ParentCategory.ParentId == null
+                && category.ParentCategory.ParentCategory.Code == CategoryEntity.ElectronicsCode
+                && category.ParentCategory.IsActive
+                && category.ParentCategory.ParentCategory.IsActive)
+            .OrderBy(category => category.Id)
+            .Select(category => category.Id)
+            .ToListAsync(cancellationToken);
+    }
 }

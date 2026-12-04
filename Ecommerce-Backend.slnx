@@ -1,3 +1,5 @@
 <Solution>
   <Project Path="Ecommerce-Backend.csproj" />
+  <Project Path="Ecommerce.Backend.Supplier.Tests/Ecommerce.Backend.Supplier.Tests.csproj" />
+  <Project Path="Ecommerce.Backend.Supplier.IntegrationTests/Ecommerce.Backend.Supplier.IntegrationTests.csproj" />
 </Solution>

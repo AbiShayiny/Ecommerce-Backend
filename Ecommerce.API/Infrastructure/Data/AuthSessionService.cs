@@ -23,7 +23,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
     private const byte LogoutReason = 1;
     private const byte ReuseReason = 2;
     internal const byte PasswordResetReason = 3;
-    private const byte IneligibleReason = 4;
+    internal const byte IneligibleReason = 4;
 
     // Lock the user, role membership and role-specific eligibility under held locks,
     // then the session, then the token. Locator reads run outside the

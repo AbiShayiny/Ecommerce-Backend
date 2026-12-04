@@ -97,13 +97,19 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasColumnType("nvarchar(200)")
+                        .UseCollation("Latin1_General_100_CI_AS_SC");
 
                     b.Property<int?>("ParentId")
                         .HasColumnType("int");
@@ -117,6 +123,9 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("Name")
                         .IsUnique();
 
                     b.HasIndex("ParentId");
@@ -380,11 +389,11 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
                     b.ToTable("Orders", "dbo", t =>
                         {
-                            t.HasCheckConstraint("CK_Orders_FulfillmentTimestamps", "([PreparingAtUtc] IS NULL OR ([IsPickupEnrolled] = 1\n    AND ([CreatedAtUtc] IS NULL OR [PreparingAtUtc] >= [CreatedAtUtc])\n    AND ([ReadyAtUtc] IS NULL OR [ReadyAtUtc] >= [PreparingAtUtc])))\nAND ([CreatedAtUtc] IS NULL OR [ReadyAtUtc] IS NULL OR [ReadyAtUtc] >= [CreatedAtUtc])");
+                            t.HasCheckConstraint("CK_Orders_FulfillmentTimestamps", "([PreparingAtUtc] IS NULL OR ([IsPickupEnrolled] = 1\r\n    AND ([CreatedAtUtc] IS NULL OR [PreparingAtUtc] >= [CreatedAtUtc])\r\n    AND ([ReadyAtUtc] IS NULL OR [ReadyAtUtc] >= [PreparingAtUtc])))\r\nAND ([CreatedAtUtc] IS NULL OR [ReadyAtUtc] IS NULL OR [ReadyAtUtc] >= [CreatedAtUtc])");
 
-                            t.HasCheckConstraint("CK_Orders_PickupEnrollment", "[IsPickupEnrolled] = 1\nOR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL\n    AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL AND [CollectedAtUtc] IS NULL)");
+                            t.HasCheckConstraint("CK_Orders_PickupEnrollment", "[IsPickupEnrolled] = 1\r\nOR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL\r\n    AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL AND [CollectedAtUtc] IS NULL)");
 
-                            t.HasCheckConstraint("CK_Orders_PickupSnapshot", "([PickupCollectionAddress] IS NOT NULL AND [PickupCollectionDistrict] IS NOT NULL)\nOR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL\n    AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL)");
+                            t.HasCheckConstraint("CK_Orders_PickupSnapshot", "([PickupCollectionAddress] IS NOT NULL AND [PickupCollectionDistrict] IS NOT NULL)\r\nOR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL\r\n    AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL)");
 
                             t.HasCheckConstraint("CK_Orders_PickupTimestamps", "[CollectedAtUtc] IS NULL OR ([ReadyAtUtc] IS NOT NULL AND [CollectedAtUtc] >= [ReadyAtUtc])");
                         });
@@ -615,18 +624,32 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("Address")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<Guid>("ApplicationUserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("ApprovalStatus")
                         .HasColumnType("int");
 
+                    b.Property<string>("BusinessAddress")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("Address");
+
                     b.Property<string>("BusinessName")
                         .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BusinessOfficialMail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BusinessRegistrationNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("BusinessType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CityOrTown")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("CollectionAddress")
@@ -645,6 +668,9 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("CompanyDescription")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("District")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -653,20 +679,45 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("OwnerMobileNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OwnerNicNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OwnerResidentialAddress")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.HasKey("Id");
 
                     b.HasIndex("ApplicationUserId")
                         .IsUnique();
 
+                    b.HasIndex("BusinessRegistrationNumber")
+                        .IsUnique()
+                        .HasFilter("[BusinessRegistrationNumber] IS NOT NULL");
+
                     b.ToTable("Suppliers", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Suppliers_CollectionAttestation", "([CollectionAddress] IS NULL AND [CollectionDistrict] IS NULL AND [CollectionDetailsAttestedAtUtc] IS NULL)\r\nOR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Suppliers_CollectionAttestation", "([CollectionAddress] IS NULL AND [CollectionDistrict] IS NULL AND [CollectionDetailsAttestedAtUtc] IS NULL)\nOR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Suppliers_CollectionInstructions", "[CollectionInstructions] IS NULL OR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Suppliers_RejectionReason_ApprovalStatus", "[RejectionReason] IS NULL OR\n([ApprovalStatus] = 3 AND LEN(LTRIM(RTRIM([RejectionReason]))) > 0)");
                         });
                 });
 
@@ -697,6 +748,384 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasIndex("SupplierId");
 
                     b.ToTable("SupplierApprovalAudits", "dbo");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierCategory", b =>
+                {
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.HasKey("SupplierId", "CategoryId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("SupplierCategory");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocument", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("DetectedContentType")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ScanStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierId", "DocumentType")
+                        .IsUnique();
+
+                    b.ToTable("SupplierIdentityDocument", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierIdentityDocument_ContentSha256", "[ContentSha256] IS NULL OR\r\n(DATALENGTH([ContentSha256]) = 128\r\n AND [ContentSha256] COLLATE Latin1_General_100_BIN2 NOT LIKE N'%[^0-9A-Fa-f]%')");
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentAccessAudit", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AccessedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("AccessedByAdminId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccessedByAdminId", "AccessedAtUtc");
+
+                    b.HasIndex("SupplierId", "AccessedAtUtc");
+
+                    b.ToTable("SupplierIdentityDocumentAccessAudit", (string)null);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ContentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("DetectedContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ReapplicationOperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ScanAttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ScanFailureCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("ScanJobStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ScanStatus")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("SupersededAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SupplierIdentityDocumentId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("ReapplicationOperationId", "DocumentType")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierIdentityDocumentId", "SupersededAtUtc");
+
+                    b.ToTable("SupplierIdentityDocumentHistory", (string)null);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentScanJob", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("LastFailureCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime?>("LeaseExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.Property<int>("SupplierIdentityDocumentId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierIdentityDocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SupplierIdentityDocumentScanJob_SupplierIdentityDocumentId");
+
+                    b.HasIndex("Status", "LeaseExpiresAtUtc")
+                        .HasDatabaseName("IX_SupplierIdentityDocumentScanJob_Status_LeaseExpiresAtUtc");
+
+                    b.HasIndex("Status", "NextAttemptAtUtc")
+                        .HasDatabaseName("IX_SupplierIdentityDocumentScanJob_Status_NextAttemptAtUtc");
+
+                    b.ToTable("SupplierIdentityDocumentScanJob", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierIdentityDocumentScanJob_AttemptCount", "[AttemptCount] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierReapplicationHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("PreviousApprovalStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PreviousRejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("ReappliedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ResultingApprovalStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId", "ReappliedAtUtc");
+
+                    b.ToTable("SupplierReapplicationHistory", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierReapplicationHistory_RejectedToPending", "[PreviousApprovalStatus] = 3 AND [ResultingApprovalStatus] = 1");
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastActivityAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("Status", "LastActivityAtUtc");
+
+                    b.ToTable("SupplierRegistrationOperation");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperationDocument", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("ContentLengthBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentSha256")
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("DetectedContentType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("OperationId", "DocumentType");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique();
+
+                    b.ToTable("SupplierRegistrationOperationDocument", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierRegistrationOperationDocument_CompletionAllOrNone", "([ContentLengthBytes] IS NULL AND [ContentSha256] IS NULL\r\n AND [DetectedContentType] IS NULL AND [CompletedAtUtc] IS NULL)\r\nOR\r\n([ContentLengthBytes] IS NOT NULL AND [ContentSha256] IS NOT NULL\r\n AND [DetectedContentType] IS NOT NULL AND [CompletedAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_SupplierRegistrationOperationDocument_ContentLengthBytes", "[ContentLengthBytes] IS NULL OR ([ContentLengthBytes] > 0 AND [ContentLengthBytes] <= 5242880)");
+
+                            t.HasCheckConstraint("CK_SupplierRegistrationOperationDocument_ContentSha256", "[ContentSha256] IS NULL OR\r\n(DATALENGTH([ContentSha256]) = 128\r\n AND [ContentSha256] COLLATE Latin1_General_100_BIN2 NOT LIKE N'%[^0-9A-Fa-f]%')");
+
+                            t.HasCheckConstraint("CK_SupplierRegistrationOperationDocument_DetectedContentType", "[DetectedContentType] IS NULL OR\r\n(([DetectedContentType] COLLATE Latin1_General_100_BIN2 = N'image/jpeg'\r\n  AND DATALENGTH([DetectedContentType]) = DATALENGTH(N'image/jpeg'))\r\n OR ([DetectedContentType] COLLATE Latin1_General_100_BIN2 = N'image/png'\r\n     AND DATALENGTH([DetectedContentType]) = DATALENGTH(N'image/png')))");
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierReviewHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("PreviousApprovalStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("ResultingApprovalStatus")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ReviewedByAdminId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SupplierApprovalAuditId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewedByAdminId");
+
+                    b.HasIndex("SupplierApprovalAuditId")
+                        .IsUnique()
+                        .HasFilter("[SupplierApprovalAuditId] IS NOT NULL");
+
+                    b.HasIndex("SupplierId", "ReviewedAtUtc");
+
+                    b.ToTable("SupplierReviewHistory", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierReviewHistory_ValidTransition", "([PreviousApprovalStatus] = 1 AND [ResultingApprovalStatus] = 2 AND [RejectionReason] IS NULL)\r\nOR\r\n([PreviousApprovalStatus] = 1 AND [ResultingApprovalStatus] = 3\r\n    AND [RejectionReason] IS NOT NULL AND LEN(LTRIM(RTRIM([RejectionReason]))) > 0)");
+                        });
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.AuthRefreshToken", b =>
@@ -957,10 +1386,12 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Category.Category", b =>
                 {
-                    b.HasOne("Ecommerce_Backend.Domain.Entities.Category.Category", null)
-                        .WithMany()
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Category.Category", "ParentCategory")
+                        .WithMany("Subcategories")
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ParentCategory");
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Notification.Notification", b =>
@@ -1077,6 +1508,129 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierCategory", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Category.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocument", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentAccessAudit", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("AccessedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentHistory", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperation", null)
+                        .WithMany()
+                        .HasForeignKey("ReapplicationOperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocument", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierIdentityDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentScanJob", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocument", "SupplierIdentityDocument")
+                        .WithOne("ScanJob")
+                        .HasForeignKey("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocumentScanJob", "SupplierIdentityDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("SupplierIdentityDocument");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierReapplicationHistory", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperation", null)
+                        .WithMany()
+                        .HasForeignKey("OperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperation", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperationDocument", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.SupplierRegistrationOperation", null)
+                        .WithMany()
+                        .HasForeignKey("OperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierReviewHistory", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.SupplierApprovalAudit", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierApprovalAuditId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Infrastructure.Data.AuthRefreshToken", b =>
                 {
                     b.HasOne("Ecommerce_Backend.Infrastructure.Data.AuthSession", null)
@@ -1146,6 +1700,11 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Category.Category", b =>
+                {
+                    b.Navigation("Subcategories");
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Order.Order", b =>
                 {
                     b.Navigation("Items");
@@ -1158,6 +1717,11 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.Navigation("Images");
 
                     b.Navigation("Specifications");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.SupplierIdentityDocument", b =>
+                {
+                    b.Navigation("ScanJob");
                 });
 #pragma warning restore 612, 618
         }
