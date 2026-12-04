@@ -37,6 +37,7 @@ public sealed class ApplicationDbContext
     public DbSet<Buyer> Buyers => Set<Buyer>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SupplierApprovalAudit> SupplierApprovalAudits => Set<SupplierApprovalAudit>();
+    public DbSet<SupplierReviewHistory> SupplierReviewHistory => Set<SupplierReviewHistory>();
     public DbSet<ProductModerationAudit> ProductModerationAudits => Set<ProductModerationAudit>();
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
     public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
@@ -48,24 +49,6 @@ public sealed class ApplicationDbContext
     {
         base.OnModelCreating(builder);
 
-        builder.ApplyConfiguration(new ApplicationUserConfiguration());
-        builder.ApplyConfiguration(new AdminAccountStatusAuditConfiguration());
-        builder.ApplyConfiguration(new BuyerConfiguration());
-        builder.ApplyConfiguration(new SupplierConfiguration());
-        builder.ApplyConfiguration(new SupplierApprovalAuditConfiguration());
-        builder.ApplyConfiguration(new GoogleSignInChallengeConfiguration());
-        builder.ApplyConfiguration(new AuthSessionConfiguration());
-        builder.ApplyConfiguration(new AuthRefreshTokenConfiguration());
-        builder.ApplyConfiguration(new CategoryConfiguration());
-        builder.ApplyConfiguration(new ProductConfiguration());
-        builder.ApplyConfiguration(new ProductModerationAuditConfiguration());
-        builder.ApplyConfiguration(new ProductImageConfiguration());
-        builder.ApplyConfiguration(new ProductSpecificationConfiguration());
-        builder.ApplyConfiguration(new OrderConfiguration());
-        builder.ApplyConfiguration(new PaymentConfiguration());
-        builder.ApplyConfiguration<Cart>(new CartConfiguration());
-        builder.ApplyConfiguration<CartItem>(new CartConfiguration());
-        builder.ApplyConfiguration(new OrderItemConfiguration());
-        builder.ApplyConfiguration(new NotificationConfiguration());
+        builder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
     }
 }

@@ -1,0 +1,164 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace Ecommerce.Backend.Supplier.IntegrationTests.Infrastructure;
+
+internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
+{
+    private string? _registrationEmailToFail;
+    private int _failReviewInsert;
+    private int _failDocumentAuditInsert;
+    private int _failDocumentAuditBeforeExecution;
+    private int _failReapplicationHistoryInsert;
+    private int _registrationFailureCount;
+    private int _reviewFailureCount;
+    private int _documentAuditFailureCount;
+    private int _reapplicationFailureCount;
+    private int _queryCount;
+
+    internal int RegistrationFailureCount => Volatile.Read(ref _registrationFailureCount);
+    internal int ReviewFailureCount => Volatile.Read(ref _reviewFailureCount);
+    internal int DocumentAuditFailureCount => Volatile.Read(ref _documentAuditFailureCount);
+    internal int ReapplicationFailureCount => Volatile.Read(ref _reapplicationFailureCount);
+    internal int QueryCount => Volatile.Read(ref _queryCount);
+
+    internal void ResetQueryCount() => Interlocked.Exchange(ref _queryCount, 0);
+
+    internal void FailAfterUserInsertFor(string email)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+        if (Interlocked.CompareExchange(ref _registrationEmailToFail, email, null) is not null)
+        {
+            throw new InvalidOperationException("A registration failure is already armed.");
+        }
+    }
+
+    internal void FailAfterReviewInsert()
+    {
+        if (Interlocked.CompareExchange(ref _failReviewInsert, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("A review failure is already armed.");
+        }
+    }
+
+    internal void FailAfterDocumentAuditInsert()
+    {
+        if (Interlocked.CompareExchange(ref _failDocumentAuditInsert, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("A document-audit failure is already armed.");
+        }
+    }
+
+    internal void FailDocumentAuditInsertBeforeExecution()
+    {
+        if (Interlocked.CompareExchange(ref _failDocumentAuditBeforeExecution, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("A document-audit failure is already armed.");
+        }
+    }
+
+    internal void FailAfterReapplicationHistoryInsert()
+    {
+        if (Interlocked.CompareExchange(ref _failReapplicationHistoryInsert, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("A reapplication failure is already armed.");
+        }
+    }
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (command.CommandText.Contains("INSERT INTO [SupplierIdentityDocumentAccessAudit]", StringComparison.OrdinalIgnoreCase)
+            && Interlocked.CompareExchange(ref _failDocumentAuditBeforeExecution, 0, 1) == 1)
+        {
+            Interlocked.Increment(ref _documentAuditFailureCount);
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure before SQL Server executed the Supplier document access audit insert.");
+        }
+
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+        DbCommand command,
+        CommandExecutedEventData eventData,
+        DbDataReader result,
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _queryCount);
+        if (ConsumeRegistrationFailure(command))
+        {
+            Interlocked.Increment(ref _registrationFailureCount);
+            await result.DisposeAsync();
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure after SQL Server executed the Supplier registration user insert.");
+        }
+
+        if (ConsumeReviewFailure(command))
+        {
+            Interlocked.Increment(ref _reviewFailureCount);
+            await result.DisposeAsync();
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure after SQL Server executed the Supplier review history insert.");
+        }
+
+        if (ConsumeDocumentAuditFailure(command))
+        {
+            Interlocked.Increment(ref _documentAuditFailureCount);
+            await result.DisposeAsync();
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure after SQL Server executed the Supplier document access audit insert.");
+        }
+
+        if (ConsumeReapplicationFailure(command))
+        {
+            Interlocked.Increment(ref _reapplicationFailureCount);
+            await result.DisposeAsync();
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure after SQL Server executed the Supplier reapplication history insert.");
+        }
+
+        return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override async ValueTask<object?> ScalarExecutedAsync(
+        DbCommand command,
+        CommandExecutedEventData eventData,
+        object? result,
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _queryCount);
+        return await base.ScalarExecutedAsync(command, eventData, result, cancellationToken);
+    }
+
+    private bool ConsumeRegistrationFailure(DbCommand command)
+    {
+        var email = Volatile.Read(ref _registrationEmailToFail);
+        if (email is null ||
+            !command.CommandText.Contains("INSERT INTO [AspNetUsers]", StringComparison.OrdinalIgnoreCase) ||
+            !command.Parameters.Cast<DbParameter>().Any(parameter =>
+                string.Equals(Convert.ToString(parameter.Value), email, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        return ReferenceEquals(Interlocked.CompareExchange(ref _registrationEmailToFail, null, email), email);
+    }
+
+    private bool ConsumeReviewFailure(DbCommand command) =>
+        command.CommandText.Contains("INSERT INTO [SupplierReviewHistory]", StringComparison.OrdinalIgnoreCase) &&
+        Interlocked.CompareExchange(ref _failReviewInsert, 0, 1) == 1;
+
+    private bool ConsumeDocumentAuditFailure(DbCommand command) =>
+        command.CommandText.Contains("INSERT INTO [SupplierIdentityDocumentAccessAudit]", StringComparison.OrdinalIgnoreCase) &&
+        Interlocked.CompareExchange(ref _failDocumentAuditInsert, 0, 1) == 1;
+
+    private bool ConsumeReapplicationFailure(DbCommand command) =>
+        command.CommandText.Contains("INSERT INTO [SupplierReapplicationHistory]", StringComparison.OrdinalIgnoreCase) &&
+        Interlocked.CompareExchange(ref _failReapplicationHistoryInsert, 0, 1) == 1;
+}
+
+internal sealed class InjectedIntegrationDatabaseFailureException(string message) : Exception(message);

@@ -1,0 +1,72 @@
+using Ecommerce_Backend.Application.DTOs.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Ecommerce_Backend.Controllers.Supplier;
+
+[ApiController]
+[Route("api/supplier")]
+public sealed class SupplierAuthController(
+    ISupplierLoginService supplierLoginService,
+    ILogger<SupplierAuthController> logger) : ControllerBase
+{
+    internal const string SupplierPasswordLoginRateLimitPolicy = "SupplierPasswordLogin";
+
+    [AllowAnonymous]
+    [HttpPost("login")]
+    [EnableRateLimiting(SupplierPasswordLoginRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<SupplierLoginPendingResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<SupplierLoginRejectionResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Login(
+        [FromBody] LoginRequest request, CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        SupplierLoginResult result;
+        try
+        {
+            result = await supplierLoginService.LoginAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Supplier password login failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+
+            return Problem(
+                title: "Unable to complete sign-in.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        return result.Outcome switch
+        {
+            SupplierLoginOutcome.Authenticated when result.LoginResponse is not null
+                => Ok(result.LoginResponse),
+            SupplierLoginOutcome.Pending
+                => StatusCode(StatusCodes.Status403Forbidden,
+                    new SupplierLoginPendingResponse("Supplier account is pending approval.")),
+            SupplierLoginOutcome.Rejected when !string.IsNullOrWhiteSpace(result.RejectionReason)
+                => StatusCode(StatusCodes.Status403Forbidden,
+                    new SupplierLoginRejectionResponse(
+                        "Supplier account has been rejected.", result.RejectionReason)),
+            _ => Problem(
+                title: "Authentication failed.",
+                statusCode: StatusCodes.Status401Unauthorized)
+        };
+    }
+}
