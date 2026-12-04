@@ -45,6 +45,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     private readonly IntegrationDbCommandInterceptor _commandInterceptor = new();
     private readonly IntegrationReviewConcurrencyInterceptor _reviewConcurrencyInterceptor = new();
     private readonly IntegrationSupplierProfileConcurrencyInterceptor _supplierProfileConcurrencyInterceptor = new();
+    private readonly IntegrationAdminProfileConcurrencyInterceptor _adminProfileConcurrencyInterceptor = new();
     private readonly IntegrationSupplierReapplicationReviewConcurrencyInterceptor _reapplicationReviewConcurrencyInterceptor = new();
     private readonly FakePasswordResetEmailSender _passwordResetEmailSender = new();
     private string? _testConnectionString;
@@ -72,6 +73,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     internal IntegrationDbCommandInterceptor CommandInterceptor => _commandInterceptor;
     internal IntegrationReviewConcurrencyInterceptor ReviewConcurrencyInterceptor => _reviewConcurrencyInterceptor;
     internal IntegrationSupplierProfileConcurrencyInterceptor SupplierProfileConcurrencyInterceptor => _supplierProfileConcurrencyInterceptor;
+    internal IntegrationAdminProfileConcurrencyInterceptor AdminProfileConcurrencyInterceptor => _adminProfileConcurrencyInterceptor;
     internal IntegrationSupplierReapplicationReviewConcurrencyInterceptor ReapplicationReviewConcurrencyInterceptor =>
         _reapplicationReviewConcurrencyInterceptor;
 
@@ -87,7 +89,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             _factory = new SupplierIntegrationWebApplicationFactory(
                 GetTestConnectionString(), _storageRoot, _testSigningKey,
                 _commandInterceptor, _reviewConcurrencyInterceptor, _supplierProfileConcurrencyInterceptor,
-                _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender);
+                _adminProfileConcurrencyInterceptor, _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender);
             using (_factory.OverrideProcessEnvironmentForStartup())
             {
                 _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -771,6 +773,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         IntegrationDbCommandInterceptor commandInterceptor,
         IntegrationReviewConcurrencyInterceptor reviewConcurrencyInterceptor,
         IntegrationSupplierProfileConcurrencyInterceptor supplierProfileConcurrencyInterceptor,
+        IntegrationAdminProfileConcurrencyInterceptor adminProfileConcurrencyInterceptor,
         IntegrationSupplierReapplicationReviewConcurrencyInterceptor reapplicationReviewConcurrencyInterceptor,
         FakePasswordResetEmailSender passwordResetEmailSender) : WebApplicationFactory<Program>
     {
@@ -829,6 +832,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 services.AddSingleton(commandInterceptor);
                 services.AddSingleton(reviewConcurrencyInterceptor);
                 services.AddSingleton(supplierProfileConcurrencyInterceptor);
+                services.AddSingleton(adminProfileConcurrencyInterceptor);
                 services.AddSingleton(reapplicationReviewConcurrencyInterceptor);
                 services.AddDbContext<ApplicationDbContext>((provider, options) =>
                     options.UseSqlServer(connectionString)
@@ -836,6 +840,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                             provider.GetRequiredService<IntegrationDbCommandInterceptor>(),
                             provider.GetRequiredService<IntegrationReviewConcurrencyInterceptor>(),
                             provider.GetRequiredService<IntegrationSupplierProfileConcurrencyInterceptor>(),
+                            provider.GetRequiredService<IntegrationAdminProfileConcurrencyInterceptor>(),
                             provider.GetRequiredService<IntegrationSupplierReapplicationReviewConcurrencyInterceptor>()));
             });
         }

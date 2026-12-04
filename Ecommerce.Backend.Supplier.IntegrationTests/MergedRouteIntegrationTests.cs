@@ -21,7 +21,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeSixtyTwoDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeSixtyThreeDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -79,7 +79,7 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(62, routes.Length);
+        Assert.Equal(63, routes.Length);
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/auth/password-reset", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
@@ -87,6 +87,8 @@ public sealed class MergedRouteIntegrationTests
         Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/categories", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/admin/profile", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "PUT", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/admin/profile", StringComparison.OrdinalIgnoreCase));
     }
 
