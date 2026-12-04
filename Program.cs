@@ -6,15 +6,33 @@ using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Ecommerce_Backend.Application.DTOs.Supplier;
+using Ecommerce_Backend.Application.Repositories.Implementations.Category;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Category;
+using Ecommerce_Backend.Application.Repositories.Implementations.Supplier;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
+using Ecommerce_Backend.Application.Services.Implementations.Category;
+using Ecommerce_Backend.Application.Services.Implementations.Supplier;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Category;
+using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
+using Ecommerce_Backend.Application.Validators.Category;
+using Ecommerce_Backend.Application.Validators.Supplier;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
+using Ecommerce_Backend.Controllers.Supplier;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Identity;
+using Ecommerce_Backend.Domain.Enums.Supplier;
 using Ecommerce_Backend.Infrastructure.Data;
 using Ecommerce_Backend.Infrastructure.Data.Seed;
 using Ecommerce_Backend.Infrastructure.ExternalServices.Authentication;
+using Ecommerce_Backend.Infrastructure.ExternalServices.FileStorage;
+using Ecommerce_Backend.Infrastructure.ExternalServices.FileStorage.Local;
+using Ecommerce_Backend.Infrastructure.ExternalServices.FileValidation;
+using Ecommerce_Backend.Infrastructure.ExternalServices.MalwareScanning;
+using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -99,6 +117,7 @@ namespace Ecommerce_Backend
 
             app.UseHttpsRedirection();
             app.UseRouting();
+            app.UseCors();
             app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
@@ -136,6 +155,7 @@ namespace Ecommerce_Backend
 
             builder.Services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseSqlServer(connectionString));
+            builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
 
             var identity = builder.Services.AddIdentityCore<ApplicationUser>(options =>
             {
@@ -176,10 +196,109 @@ namespace Ecommerce_Backend
             // Add services to the container.
             builder.Services.AddControllers();
 
+            var supplierProfileCorsOrigins =
+                builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+            builder.Services.AddCors(options => options.AddPolicy(
+                SupplierProfileController.CorsPolicyName,
+                policy =>
+                {
+                    if (supplierProfileCorsOrigins.Length > 0)
+                    {
+                        policy.WithOrigins(supplierProfileCorsOrigins);
+                    }
+
+                    policy.WithMethods("GET", "PUT")
+                        .WithHeaders("Authorization", "Content-Type", "If-Match")
+                        .WithExposedHeaders("ETag");
+                }));
+            builder.Services.AddCors(options => options.AddPolicy(
+                AdminSupplierDocumentReviewCorsPolicy.Name,
+                policy =>
+                {
+                    if (supplierProfileCorsOrigins.Length > 0)
+                    {
+                        policy.WithOrigins(supplierProfileCorsOrigins);
+                    }
+
+                    policy.WithMethods("GET")
+                        .WithHeaders("Authorization")
+                        .WithExposedHeaders("Content-Disposition", "Content-Type", "Cache-Control",
+                            "Pragma", "X-Content-Type-Options", "Content-Security-Policy",
+                            "Cross-Origin-Resource-Policy");
+                }));
+
             if (!seedRoles)
             {
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
+                builder.Services.AddScoped<ISupplierLoginService, SupplierLoginService>();
+                builder.Services.AddScoped<ISupplierReapplicationCredentialVerifier, SupplierLoginService>();
+                builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
+                builder.Services.AddScoped<ISupplierManagementService, SupplierManagementService>();
+                builder.Services.AddScoped<IValidator<RejectSupplierRequest>, RejectSupplierRequestValidator>();
+                builder.Services.AddScoped<IValidator<AdminSupplierListQuery>, AdminSupplierListQueryValidator>();
+                builder.Services.AddScoped<ISupplierIdentityDocumentRepository, SupplierIdentityDocumentRepository>();
+                builder.Services.AddScoped<ISupplierIdentityDocumentAccessAuditRepository, SupplierIdentityDocumentAccessAuditRepository>();
+                builder.Services.AddScoped<ISupplierIdentityDocumentReviewService, SupplierIdentityDocumentReviewService>();
+                builder.Services.AddScoped<ISupplierRegistrationPersistence, SupplierRegistrationPersistence>();
+                builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
+                builder.Services.AddScoped<IValidator<RegisterSupplierRequest>, RegisterSupplierRequestValidator>();
+                builder.Services.AddScoped<IValidator<ReapplySupplierRequest>, ReapplySupplierRequestValidator>();
+                builder.Services.AddScoped<ISupplierReapplicationPersistence, SupplierReapplicationPersistence>();
+                builder.Services.AddScoped<ISupplierReapplicationService, SupplierReapplicationService>();
+                builder.Services.AddScoped<ISupplierRegistrationOperationRepository, SupplierRegistrationOperationRepository>();
+                builder.Services.AddScoped<ISupplierRegistrationDocumentCompletionService, SupplierRegistrationDocumentCompletionService>();
+                builder.Services.AddScoped<ISupplierRegistrationDocumentUploadService, SupplierRegistrationDocumentUploadService>();
+                builder.Services.AddScoped<ISupplierIdentityService, SupplierIdentityService>();
+                builder.Services.AddScoped<ISupplierEligibilityService, SupplierEligibilityService>();
+                builder.Services.AddScoped<ISupplierProfileService, SupplierProfileService>();
+                builder.Services.AddScoped<IValidator<UpdateSupplierProfileRequest>, UpdateSupplierProfileRequestValidator>();
+                builder.Services.AddScoped<ISupplierCategoryRepository, SupplierCategoryRepository>();
+                builder.Services.AddScoped<ISupplierCategoryService, SupplierCategoryService>();
+                builder.Services.AddScoped<ICategoryRepository, CategoryRepository>();
+                builder.Services.AddScoped<ICategoryService, CategoryService>();
+                builder.Services.AddScoped<ICategoryEligibilityService, CategoryEligibilityService>();
+                builder.Services.AddScoped<CreateCategoryRequestValidator>();
+                builder.Services.AddScoped<UpdateCategoryRequestValidator>();
+                builder.Services.AddScoped<IValidator<ReplaceSupplierCategoriesRequest>, ReplaceSupplierCategoriesRequestValidator>();
+                builder.Services.AddOptions<SupplierIdentityDocumentStorageOptions>()
+                    .Bind(builder.Configuration.GetSection(SupplierIdentityDocumentStorageOptions.SectionName))
+                    .Validate(options => SupplierIdentityDocumentStorageOptions.IsValidRootPath(
+                        options.RootPath, builder.Environment.ContentRootPath, builder.Environment.WebRootPath),
+                        "Configure SupplierIdentityDocumentStorage:RootPath as an absolute private path outside the application and web roots.")
+                    .ValidateOnStart();
+                builder.Services.AddScoped<ISupplierIdentityDocumentStorage, LocalSupplierIdentityDocumentStorage>();
+                builder.Services.AddScoped<ISupplierRegistrationOperationLock, LocalSupplierRegistrationOperationLock>();
+                builder.Services.AddScoped<ISupplierIdentityDocumentContentValidator, SupplierIdentityDocumentContentValidator>();
+                builder.Services.AddOptions<ClamAvScannerOptions>()
+                    .Bind(builder.Configuration.GetSection(ClamAvScannerOptions.SectionName))
+                    .Validate(ClamAvScannerOptions.IsValid,
+                        "Configure ClamAV with a loopback IP address and bounded timeouts.")
+                    .ValidateOnStart();
+                builder.Services.AddOptions<SupplierIdentityDocumentScanJobOptions>()
+                    .Bind(builder.Configuration.GetSection(SupplierIdentityDocumentScanJobOptions.SectionName))
+                    .Validate(SupplierIdentityDocumentScanJobOptions.IsValid,
+                        "Configure bounded Supplier document scan-job batches, leases, and retry delays.")
+                    .ValidateOnStart();
+                var scanJobConfiguration = builder.Configuration
+                    .GetSection(SupplierIdentityDocumentScanJobOptions.SectionName)
+                    .Get<SupplierIdentityDocumentScanJobOptions>() ?? new SupplierIdentityDocumentScanJobOptions();
+                var scannerConfiguration = builder.Configuration
+                    .GetSection(ClamAvScannerOptions.SectionName)
+                    .Get<ClamAvScannerOptions>() ?? new ClamAvScannerOptions();
+                builder.Services.AddOptions<SupplierIdentityDocumentScanWorkerOptions>()
+                    .Bind(builder.Configuration.GetSection(SupplierIdentityDocumentScanWorkerOptions.SectionName))
+                    .Validate(SupplierIdentityDocumentScanWorkerOptions.IsValid,
+                        "Configure the Supplier document scan worker with a bounded polling interval and lease margin.")
+                    .Validate(options => SupplierIdentityDocumentScanWorkerOptions.HasSufficientLease(
+                        options, scanJobConfiguration, scannerConfiguration),
+                        "When enabled, the Supplier document scan worker lease must cover the scanner timeout and safety margin.")
+                    .ValidateOnStart();
+                builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+                builder.Services.AddSingleton<ISupplierDocumentMalwareScanner, ClamAvSupplierDocumentMalwareScanner>();
+                builder.Services.AddScoped<ISupplierIdentityDocumentScanJobRepository, SupplierIdentityDocumentScanJobRepository>();
+                builder.Services.AddScoped<ISupplierIdentityDocumentScanCoordinator, SupplierIdentityDocumentScanCoordinator>();
+                builder.Services.AddHostedService<SupplierIdentityDocumentScanWorker>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();
 
                 builder.Services.AddRateLimiter(options =>
@@ -195,6 +314,10 @@ namespace Ecommerce_Backend
                         context => CreateIpRateLimitPartition(context, permitLimit: 10));
                     options.AddPolicy(AuthController.PasswordLoginRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
+                    options.AddPolicy(Ecommerce_Backend.Controllers.Supplier.SupplierAuthController.SupplierPasswordLoginRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 20));
+                    options.AddPolicy(Ecommerce_Backend.Controllers.Supplier.SupplierRegistrationController.RegistrationRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 5));
                 });
             }
 
@@ -247,6 +370,7 @@ namespace Ecommerce_Backend
 
             services.AddSingleton<IJwtTokenService>(_ =>
                 new JwtTokenService(issuer, audience, signingKey));
+            services.AddScoped<JwtAccountStateEvents>();
 
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(options =>
@@ -271,21 +395,7 @@ namespace Ecommerce_Backend
                         RoleClaimType = JwtOptions.RoleClaimType
                     };
 
-                    options.Events = new JwtBearerEvents
-                    {
-                        OnTokenValidated = context =>
-                        {
-                            var subject = context.Principal?
-                                .FindFirst(JwtOptions.SubjectClaimType)?.Value;
-
-                            if (!Guid.TryParse(subject, out var userId) || userId == Guid.Empty)
-                            {
-                                context.Fail("The token subject must be a valid user ID.");
-                            }
-
-                            return Task.CompletedTask;
-                        }
-                    };
+                    options.EventsType = typeof(JwtAccountStateEvents);
                 });
         }
 
@@ -295,8 +405,11 @@ namespace Ecommerce_Backend
             const string audience = "local-jwt-verification-client";
             const string authenticatedRoute = "/authenticated";
             const string adminRoute = "/admin";
+            const string supplierRoute = "/supplier";
             var signingKeyBytes = RandomNumberGenerator.GetBytes(64);
             var userId = Guid.NewGuid();
+            var accountStateStore = new JwtVerificationAccountStateStore();
+            accountStateStore.SetAccount(userId, isActive: true, [UserRoles.Admin]);
             var passed = 0;
             var total = 0;
 
@@ -327,6 +440,7 @@ namespace Ecommerce_Backend
 
                 builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
                 builder.Services.AddRouting();
+                builder.Services.AddSingleton<IJwtAccountStateStore>(accountStateStore);
                 AddJwtAuthentication(builder.Services, builder.Configuration);
                 builder.Services.AddAuthorization();
 
@@ -338,6 +452,8 @@ namespace Ecommerce_Backend
                     app.MapGet(authenticatedRoute, () => Results.NoContent()).RequireAuthorization();
                     app.MapGet(adminRoute, () => Results.NoContent())
                         .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole(UserRoles.Admin));
+                    app.MapGet(supplierRoute, () => Results.NoContent())
+                        .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole(UserRoles.Supplier));
 
                     await app.StartAsync(cancellationToken);
 
@@ -383,11 +499,54 @@ namespace Ecommerce_Backend
                         await CheckStatusAsync(client, "Valid Admin token", adminRoute,
                             admin.AccessToken, HttpStatusCode.NoContent);
 
-                        var buyer = tokenService.IssueAccessToken(Guid.NewGuid(), UserRoles.Buyer);
+                        var buyerId = Guid.NewGuid();
+                        accountStateStore.SetAccount(buyerId, isActive: true, [UserRoles.Buyer]);
+                        var buyer = tokenService.IssueAccessToken(buyerId, UserRoles.Buyer);
                         await CheckStatusAsync(client, "Valid non-Admin token", authenticatedRoute,
                             buyer.AccessToken, HttpStatusCode.NoContent);
                         await CheckStatusAsync(client, "Valid non-Admin token", adminRoute,
                             buyer.AccessToken, HttpStatusCode.Forbidden);
+
+                        var supplierId = Guid.NewGuid();
+                        accountStateStore.SetAccount(supplierId, true, [UserRoles.Supplier],
+                            SupplierApprovalStatus.Approved);
+                        var supplier = tokenService.IssueAccessToken(supplierId, UserRoles.Supplier);
+                        await CheckStatusAsync(client, "Approved Supplier token", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.NoContent);
+
+                        accountStateStore.SetAccount(supplierId, true, [UserRoles.Supplier],
+                            SupplierApprovalStatus.Pending);
+                        await CheckStatusAsync(client, "Pending Supplier token", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.SetAccount(supplierId, true, [UserRoles.Supplier],
+                            SupplierApprovalStatus.Rejected);
+                        await CheckStatusAsync(client, "Rejected Supplier token", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.SetAccount(supplierId, false, [UserRoles.Supplier],
+                            SupplierApprovalStatus.Approved);
+                        await CheckStatusAsync(client, "Inactive Supplier token", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.SetAccount(supplierId, true, [UserRoles.Supplier],
+                            supplierApprovalStatus: null);
+                        await CheckStatusAsync(client, "Supplier token without profile", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.SetAccount(supplierId, true, [], SupplierApprovalStatus.Approved);
+                        await CheckStatusAsync(client, "Supplier token after role removal", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.SetAccount(supplierId, true, [UserRoles.Admin], SupplierApprovalStatus.Approved);
+                        await CheckStatusAsync(client, "Supplier token after role change", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.SetAccount(supplierId, true, [UserRoles.Supplier], SupplierApprovalStatus.Approved);
+                        accountStateStore.FailVerifications = true;
+                        await CheckStatusAsync(client, "Supplier token when state store fails", supplierRoute,
+                            supplier.AccessToken, HttpStatusCode.Unauthorized);
+                        accountStateStore.FailVerifications = false;
+
+                        var inactiveAdminId = Guid.NewGuid();
+                        accountStateStore.SetAccount(inactiveAdminId, isActive: false, [UserRoles.Admin]);
+                        var inactiveAdmin = tokenService.IssueAccessToken(inactiveAdminId, UserRoles.Admin);
+                        await CheckStatusAsync(client, "Inactive Admin token", adminRoute,
+                            inactiveAdmin.AccessToken, HttpStatusCode.Unauthorized);
 
                         var originalPayload = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
                             payload.RootElement.GetRawText())!;
@@ -506,6 +665,59 @@ namespace Ecommerce_Backend
                 Report($"{name} ({route}, expected {(int)expected}, actual {(int)response.StatusCode})",
                     response.StatusCode == expected);
             }
+        }
+
+        private sealed class JwtVerificationAccountStateStore : IJwtAccountStateStore
+        {
+            private readonly Dictionary<Guid, AccountState> _accounts = [];
+
+            internal bool FailVerifications { get; set; }
+
+            internal void SetAccount(
+                Guid userId,
+                bool isActive,
+                IReadOnlyList<string> roles,
+                SupplierApprovalStatus? supplierApprovalStatus = null)
+            {
+                _accounts[userId] = new AccountState(
+                    isActive, roles.ToArray(), supplierApprovalStatus);
+            }
+
+            public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return Task.FromResult(GetAccount(userId)?.IsActive == true);
+            }
+
+            public Task<bool> HasExactlySupplierRoleAsync(Guid userId, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var roles = GetAccount(userId)?.Roles;
+                return Task.FromResult(roles is { Length: 1 } &&
+                    string.Equals(roles[0], UserRoles.Supplier, StringComparison.Ordinal));
+            }
+
+            public Task<SupplierApprovalStatus?> GetSupplierApprovalStatusAsync(
+                Guid userId, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return Task.FromResult(GetAccount(userId)?.SupplierApprovalStatus);
+            }
+
+            private AccountState? GetAccount(Guid userId)
+            {
+                if (FailVerifications)
+                {
+                    throw new InvalidOperationException("Verification fixture state is unavailable.");
+                }
+
+                return _accounts.TryGetValue(userId, out var account) ? account : null;
+            }
+
+            private sealed record AccountState(
+                bool IsActive,
+                string[] Roles,
+                SupplierApprovalStatus? SupplierApprovalStatus);
         }
 
         private static bool TryReadNumericClaim(JsonElement claims, string name, out long value)
