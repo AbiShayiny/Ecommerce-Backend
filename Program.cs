@@ -16,6 +16,7 @@ using Ecommerce_Backend.Application.Services.Interfaces.Pickup;
 using Ecommerce_Backend.Application.Repositories.Implementations.Pickup;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Pickup;
 using Ecommerce_Backend.Application.Validators.Supplier;
+using Ecommerce_Backend.Application.Validators.Admin;
 using Ecommerce_Backend.Application.Validators.Auth;
 using Ecommerce_Backend.Application.Validators.Category;
 using Ecommerce_Backend.Application.Validators.Product;
@@ -456,6 +457,8 @@ namespace Ecommerce_Backend
 
                 builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
                 builder.Services.AddScoped<IAdminProfileReadService, AdminProfileReadService>();
+                builder.Services.AddScoped<IAdminProfileUpdateService, AdminProfileUpdateService>();
+                builder.Services.AddScoped<IValidator<UpdateAdminProfileRequest>, UpdateAdminProfileRequestValidator>();
                 builder.Services.AddScoped<IAdminOrderReadService, AdminOrderReadService>();
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddScoped<AdminSupplierApprovalService>();

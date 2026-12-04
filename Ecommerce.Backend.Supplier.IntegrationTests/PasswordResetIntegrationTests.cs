@@ -121,10 +121,11 @@ public sealed class PasswordResetIntegrationTests(SupplierIntegrationFixture fix
         Assert.Equal(HttpStatusCode.TooManyRequests, rateLimited.StatusCode);
         var routes = GetApiRoutes();
         Assert.Equal(routes.Length, routes.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(62, routes.Length);
+        Assert.Equal(63, routes.Length);
         Assert.Single(routes, route => route == "POST API/AUTH/PASSWORD-RESET");
         Assert.Single(routes, route => route == "POST API/AUTH/PASSWORD-RESET/CONFIRM");
         Assert.Single(routes, route => route == "GET API/ADMIN/PROFILE");
+        Assert.Single(routes, route => route == "PUT API/ADMIN/PROFILE");
     }
 
     private async Task<TestHttpResponse> RequestAsync(string email) =>
