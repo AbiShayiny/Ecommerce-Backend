@@ -10,16 +10,19 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private int _failDocumentAuditInsert;
     private int _failDocumentAuditBeforeExecution;
     private int _failReapplicationHistoryInsert;
+    private int _failPasswordResetSessionRevocation;
     private int _registrationFailureCount;
     private int _reviewFailureCount;
     private int _documentAuditFailureCount;
     private int _reapplicationFailureCount;
+    private int _passwordResetRevocationFailureCount;
     private int _queryCount;
 
     internal int RegistrationFailureCount => Volatile.Read(ref _registrationFailureCount);
     internal int ReviewFailureCount => Volatile.Read(ref _reviewFailureCount);
     internal int DocumentAuditFailureCount => Volatile.Read(ref _documentAuditFailureCount);
     internal int ReapplicationFailureCount => Volatile.Read(ref _reapplicationFailureCount);
+    internal int PasswordResetRevocationFailureCount => Volatile.Read(ref _passwordResetRevocationFailureCount);
     internal int QueryCount => Volatile.Read(ref _queryCount);
 
     internal void ResetQueryCount() => Interlocked.Exchange(ref _queryCount, 0);
@@ -63,6 +66,32 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         {
             throw new InvalidOperationException("A reapplication failure is already armed.");
         }
+    }
+
+    internal void FailBeforePasswordResetSessionRevocation()
+    {
+        if (Interlocked.CompareExchange(ref _failPasswordResetSessionRevocation, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("A password reset session-revocation failure is already armed.");
+        }
+    }
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (command.CommandText.Contains("UPDATE [dbo].[AuthSessions]", StringComparison.OrdinalIgnoreCase) &&
+            command.CommandText.Contains("[RevokedAtUtc]", StringComparison.OrdinalIgnoreCase) &&
+            Interlocked.CompareExchange(ref _failPasswordResetSessionRevocation, 0, 1) == 1)
+        {
+            Interlocked.Increment(ref _passwordResetRevocationFailureCount);
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure before SQL Server executed password-reset session revocation.");
+        }
+
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
     }
 
     public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
