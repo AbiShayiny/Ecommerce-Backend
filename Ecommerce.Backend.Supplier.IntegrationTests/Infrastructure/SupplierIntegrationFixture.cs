@@ -7,6 +7,7 @@ using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.DTOs.Supplier;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Email;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Buyer;
@@ -45,6 +46,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     private readonly IntegrationReviewConcurrencyInterceptor _reviewConcurrencyInterceptor = new();
     private readonly IntegrationSupplierProfileConcurrencyInterceptor _supplierProfileConcurrencyInterceptor = new();
     private readonly IntegrationSupplierReapplicationReviewConcurrencyInterceptor _reapplicationReviewConcurrencyInterceptor = new();
+    private readonly FakePasswordResetEmailSender _passwordResetEmailSender = new();
     private string? _testConnectionString;
     private bool _databaseCreated;
     private bool _ownershipMarkerCreated;
@@ -63,6 +65,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     public Guid AdminUserId { get; private set; }
     public string AdminEmail { get; private set; } = string.Empty;
     public string AdminPassword { get; } = "AdminIntegrationPassword-LocalDB-2026!";
+    public FakePasswordResetEmailSender PasswordResetEmailSender => _passwordResetEmailSender;
     public string AdminAccessToken { get; private set; } = string.Empty;
     public HttpClient Client => _client ?? throw new InvalidOperationException("Fixture is not initialized.");
     public IServiceProvider Services => _factory?.Services ?? throw new InvalidOperationException("Fixture is not initialized.");
@@ -84,7 +87,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             _factory = new SupplierIntegrationWebApplicationFactory(
                 GetTestConnectionString(), _storageRoot, _testSigningKey,
                 _commandInterceptor, _reviewConcurrencyInterceptor, _supplierProfileConcurrencyInterceptor,
-                _reapplicationReviewConcurrencyInterceptor);
+                _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender);
             using (_factory.OverrideProcessEnvironmentForStartup())
             {
                 _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -768,7 +771,8 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         IntegrationDbCommandInterceptor commandInterceptor,
         IntegrationReviewConcurrencyInterceptor reviewConcurrencyInterceptor,
         IntegrationSupplierProfileConcurrencyInterceptor supplierProfileConcurrencyInterceptor,
-        IntegrationSupplierReapplicationReviewConcurrencyInterceptor reapplicationReviewConcurrencyInterceptor) : WebApplicationFactory<Program>
+        IntegrationSupplierReapplicationReviewConcurrencyInterceptor reapplicationReviewConcurrencyInterceptor,
+        FakePasswordResetEmailSender passwordResetEmailSender) : WebApplicationFactory<Program>
     {
         private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal)
         {
@@ -779,6 +783,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             ["SupplierIdentityDocumentStorage:RootPath"] = storageRoot,
             ["GoogleAuth:AllowedOrigin"] = "https://integration.test",
             ["AuthSession:AllowedOrigin"] = "https://integration.test",
+            ["PasswordReset:FrontendResetUrl"] = "https://integration.test/reset-password",
             ["Cors:AllowedOrigins:0"] = "https://integration.test"
         };
 
@@ -816,6 +821,8 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 services.RemoveAll<IHostedService>();
                 services.RemoveAll<ISupplierDocumentMalwareScanner>();
                 services.AddSingleton<ISupplierDocumentMalwareScanner, SyntheticCleanScanner>();
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(passwordResetEmailSender);
                 services.RemoveAll<ApplicationDbContext>();
                 services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();

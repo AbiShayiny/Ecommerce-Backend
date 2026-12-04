@@ -23,3 +23,7 @@ After authorization and ownership checks, suspension takes precedence and return
 Catalogue visibility requires an eligible Supplier and an active Category path. Cart and Checkout do not enforce the full Category path policy, so an existing cart can have different purchase eligibility. Aligning those policies is a separate cross-module decision.
 
 Each response reuses one eligible Category set. The Product count and page use the same predicates in separate read-committed statements, so concurrent writes can cause their results to differ.
+
+## Password reset email
+
+SMTP delivery is optional and enabled through environment variables or user-secrets. See [password reset email configuration](docs/password-reset-email.md) for required settings and HTTPS reset URL requirements.

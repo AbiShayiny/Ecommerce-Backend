@@ -345,6 +345,51 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         return user;
     }
 
+    internal async Task<ApplicationUser?> LockEligiblePasswordResetUserAsync(
+        Guid userId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Password reset requires a caller-owned transaction.");
+        }
+
+        if (dbContext.ChangeTracker.Entries<ApplicationUser>().Any(entry => entry.Entity.Id == userId))
+        {
+            throw new InvalidOperationException("Password reset requires a fresh account snapshot.");
+        }
+
+        var user = await LockUserAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return null;
+        }
+
+        string? role = null;
+        foreach (var candidateRole in new[] { UserRoles.Admin, UserRoles.Buyer, UserRoles.Supplier })
+        {
+            if (await HasExpectedRoleAsync(userId, candidateRole, cancellationToken))
+            {
+                role = candidateRole;
+                break;
+            }
+        }
+
+        if (role is null)
+        {
+            return null;
+        }
+
+        var now = await GetUtcNowAsync(cancellationToken);
+        if (!await IsEligibleForRoleAsync(user, role, now, cancellationToken))
+        {
+            return null;
+        }
+
+        dbContext.Users.Attach(user);
+        return user;
+    }
+
     private Task<ApplicationUser?> LockUserAsync(Guid userId, CancellationToken cancellationToken) =>
         dbContext.Users.FromSqlInterpolated($"""
             SELECT * FROM [AspNetUsers] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {userId}

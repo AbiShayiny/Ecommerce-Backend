@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ecommerce_Backend.Application.DTOs.Admin;
+using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.DTOs.Category;
 using Ecommerce_Backend.Application.DTOs.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Pickup;
@@ -15,6 +16,7 @@ using Ecommerce_Backend.Application.Services.Interfaces.Pickup;
 using Ecommerce_Backend.Application.Repositories.Implementations.Pickup;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Pickup;
 using Ecommerce_Backend.Application.Validators.Supplier;
+using Ecommerce_Backend.Application.Validators.Auth;
 using Ecommerce_Backend.Application.Validators.Category;
 using Ecommerce_Backend.Application.Validators.Product;
 using Ecommerce_Backend.Application.DTOs.Product;
@@ -65,6 +67,7 @@ using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Infrastructure.Data;
 using Ecommerce_Backend.Infrastructure.Data.Seed;
 using Ecommerce_Backend.Infrastructure.ExternalServices.Authentication;
+using Ecommerce_Backend.Infrastructure.ExternalServices.Email;
 using Ecommerce_Backend.Infrastructure.ExternalServices.FileStorage;
 using Ecommerce_Backend.Infrastructure.ExternalServices.FileStorage.Local;
 using Ecommerce_Backend.Infrastructure.ExternalServices.FileValidation;
@@ -246,6 +249,20 @@ namespace Ecommerce_Backend
                     TokenOptions.DefaultProvider);
             }
 
+            if (!seedRoles && !resetAdminPassword)
+            {
+                builder.Services.Configure<PasswordResetTokenProviderOptions>(options =>
+                {
+                    options.Name = PasswordResetDataProtectorTokenProvider.ProviderName;
+                    options.TokenLifespan = TimeSpan.FromMinutes(30);
+                });
+                builder.Services.Configure<IdentityOptions>(options =>
+                    options.Tokens.PasswordResetTokenProvider =
+                        PasswordResetDataProtectorTokenProvider.ProviderName);
+                identity.AddTokenProvider<PasswordResetDataProtectorTokenProvider>(
+                    PasswordResetDataProtectorTokenProvider.ProviderName);
+            }
+
             builder.Services.AddScoped<IdentityRoleSeeder>();
             builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
             builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
@@ -309,6 +326,32 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IGoogleIdTokenValidator, GoogleIdTokenValidator>();
                 builder.Services.AddScoped<IGoogleBuyerSignInService, GoogleBuyerSignInService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
+
+                if (!resetAdminPassword)
+                {
+                    var smtpEnabled = builder.Configuration.GetValue<bool>(
+                        $"{SmtpEmailOptions.SectionName}:Enabled");
+                    builder.Services.AddOptions<PasswordResetOptions>()
+                        .Bind(builder.Configuration.GetSection(PasswordResetOptions.SectionName))
+                        .Validate(options => !smtpEnabled ||
+                            PasswordResetOptions.IsTrustedResetUrl(options.FrontendResetUrl),
+                            "Configure PasswordReset:FrontendResetUrl as a trusted absolute HTTPS URL without query or fragment data.")
+                        .ValidateOnStart();
+                    builder.Services.AddOptions<SmtpEmailOptions>()
+                        .Bind(builder.Configuration.GetSection(SmtpEmailOptions.SectionName))
+                        .Validate(SmtpEmailOptions.IsValid,
+                            "When SMTP is enabled, configure a secure SMTP host, port, credentials, and sender address.")
+                        .ValidateOnStart();
+                    builder.Services.AddSingleton<SmtpEmailQueue>();
+                    builder.Services.AddSingleton<Ecommerce_Backend.Application.Services.Interfaces.Email.IEmailSender>(
+                        services => services.GetRequiredService<SmtpEmailQueue>());
+                    builder.Services.AddHostedService(services =>
+                        services.GetRequiredService<SmtpEmailQueue>());
+                    builder.Services.AddScoped<IPasswordResetRequestService, PasswordResetRequestService>();
+                    builder.Services.AddScoped<IValidator<PasswordResetRequest>, PasswordResetRequestValidator>();
+                    builder.Services.AddScoped<IPasswordResetConfirmationService, PasswordResetConfirmationService>();
+                    builder.Services.AddScoped<IValidator<PasswordResetConfirmRequest>, PasswordResetConfirmRequestValidator>();
+                }
 
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
                 builder.Services.AddScoped<IBuyerRegistrationService, BuyerRegistrationService>();
@@ -379,6 +422,7 @@ namespace Ecommerce_Backend
                         "When enabled, the scan lease must cover the scanner timeout and safety margin.")
                     .ValidateOnStart();
                 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+                builder.Services.AddSingleton<IPasswordResetRequestThrottle, PasswordResetRequestThrottle>();
                 builder.Services.AddSingleton<ISupplierDocumentMalwareScanner, ClamAvSupplierDocumentMalwareScanner>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanJobRepository, SupplierIdentityDocumentScanJobRepository>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanCoordinator, SupplierIdentityDocumentScanCoordinator>();
@@ -435,6 +479,10 @@ namespace Ecommerce_Backend
                         context => CreateIpRateLimitPartition(context, permitLimit: 10));
                     options.AddPolicy(AuthController.PasswordLoginRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
+                    options.AddPolicy(AuthController.PasswordResetRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 20));
+                    options.AddPolicy(AuthController.PasswordResetConfirmRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 30));
                     options.AddPolicy(AuthController.RefreshTokenRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
                     options.AddPolicy(AuthController.LogoutRateLimitPolicy,
