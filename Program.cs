@@ -455,6 +455,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<CheckoutRequest>, CheckoutRequestValidator>();
 
                 builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
+                builder.Services.AddScoped<IAdminProfileReadService, AdminProfileReadService>();
                 builder.Services.AddScoped<IAdminOrderReadService, AdminOrderReadService>();
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddScoped<AdminSupplierApprovalService>();
