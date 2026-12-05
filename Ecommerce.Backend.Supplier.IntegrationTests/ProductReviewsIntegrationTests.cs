@@ -15,7 +15,7 @@ using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
 
 namespace Ecommerce.Backend.Supplier.IntegrationTests;
 
-public sealed class ProductReviewsIntegrationTests(SupplierIntegrationFixture fixture)
+public sealed partial class ProductReviewsIntegrationTests(SupplierIntegrationFixture fixture)
     : IClassFixture<SupplierIntegrationFixture>
 {
     [Fact]

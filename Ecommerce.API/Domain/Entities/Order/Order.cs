@@ -175,6 +175,11 @@ public sealed class Order
         return PickupTransition.Applied;
     }
 
+    internal bool HasVerifiedReviewPurchase() =>
+        Payment is { Status: PaymentStatus.Paid } payment &&
+        HasConsistentPickupPayment(payment) &&
+        GetPickupStatus(IsPickupEnrolled, ReadyAtUtc, CollectedAtUtc) == PickupStatus.Collected;
+
     private bool HasConsistentPickupPayment(PaymentEntity payment) =>
         HasConsistentPickupPayment(PaymentMethod, Total, Currency, PaymentState,
             payment.Method, payment.AmountDue, payment.Status);
