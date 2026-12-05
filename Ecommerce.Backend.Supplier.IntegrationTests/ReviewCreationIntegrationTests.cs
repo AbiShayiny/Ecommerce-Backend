@@ -148,8 +148,10 @@ public sealed partial class ProductReviewsIntegrationTests
         Assert.Equal(1000, (await db.Reviews.SingleAsync(row => row.OrderId == order)).Comment!.Length);
     }
 
-    [Fact]
-    public async Task RejectsInvalidExpiredRevokedInactiveAndRemovedRoleCredentials()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReviewWritesRejectInvalidExpiredRevokedInactiveAndRemovedRoleCredentials(bool update)
     {
         await using var scope = fixture.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -175,12 +177,16 @@ public sealed partial class ProductReviewsIntegrationTests
 
         foreach (var token in new[] { null, "invalid", expired, inactive.Token, removed.Token, revoked.Token })
         {
-            using var unauthorized = await PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 });
+            using var unauthorized = update
+                ? await PutReviewAsync(1, token, new { rating = 5 })
+                : await PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 });
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
         }
         foreach (var token in new[] { fixture.AdminAccessToken, supplierToken })
         {
-            using var forbidden = await PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 });
+            using var forbidden = update
+                ? await PutReviewAsync(1, token, new { rating = 5 })
+                : await PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 });
             Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         }
     }

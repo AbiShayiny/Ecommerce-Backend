@@ -12,17 +12,37 @@ public sealed class Review
     {
         ArgumentOutOfRangeException.ThrowIfEqual(orderId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(productId);
-        ArgumentOutOfRangeException.ThrowIfLessThan(rating, MinimumRating);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rating, MaximumRating);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(comment?.Length ?? 0, MaximumCommentLength);
+        var normalizedComment = ValidateAndNormalize(rating, comment);
         return new Review
         {
             OrderId = orderId,
             ProductId = productId,
             Rating = rating,
-            Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(),
+            Comment = normalizedComment,
             CreatedAtUtc = createdAtUtc.ToUniversalTime()
         };
+    }
+
+    internal bool Update(int rating, string? comment, DateTimeOffset modifiedAtUtc)
+    {
+        var normalizedComment = ValidateAndNormalize(rating, comment);
+        if (Rating == rating && Comment == normalizedComment)
+        {
+            return false;
+        }
+
+        Rating = rating;
+        Comment = normalizedComment;
+        ModifiedAtUtc = modifiedAtUtc.ToUniversalTime();
+        return true;
+    }
+
+    private static string? ValidateAndNormalize(int rating, string? comment)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(rating, MinimumRating);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rating, MaximumRating);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(comment?.Length ?? 0, MaximumCommentLength);
+        return string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 
     public long Id { get; private set; }
