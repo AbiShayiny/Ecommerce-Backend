@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Net.Http.Json;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
+using System.IdentityModel.Tokens.Jwt;
 using Ecommerce_Backend;
 using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.DTOs.Supplier;
@@ -9,7 +10,9 @@ using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Email;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
+using Ecommerce_Backend.Application.Services.Interfaces.Product;
 using Ecommerce_Backend.Domain.Constants;
+using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Domain.Entities.Buyer;
 using Ecommerce_Backend.Domain.Entities.Category;
 using Ecommerce_Backend.Domain.Entities.Identity;
@@ -29,6 +32,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 using SupplierEntity = Ecommerce_Backend.Domain.Entities.Supplier.Supplier;
 
@@ -40,37 +44,48 @@ public sealed class SupplierIntegrationFixture : IAsyncLifetime
 private readonly Guid _ownerToken = Guid.NewGuid();
     private readonly string _databaseName = $"EcommerceSupplierIntegration_{Guid.NewGuid():N}";
     private readonly string _storageName = $"EcommerceSupplierIntegration_{Guid.NewGuid():N}";
+    private readonly string _productImageStorageName = $"EcommerceSupplierIntegrationProductImages_{Guid.NewGuid():N}";
     private readonly string _storageRoot;
+    private readonly string _productImageStorageRoot;
     private readonly string _testSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
     private readonly IntegrationDbCommandInterceptor _commandInterceptor = new();
+    private readonly IntegrationProductImageCommitInterceptor _productImageCommitInterceptor = new();
+    private readonly IntegrationProductImageVerificationInterceptor _productImageVerificationInterceptor = new();
     private readonly IntegrationReviewConcurrencyInterceptor _reviewConcurrencyInterceptor = new();
     private readonly IntegrationSupplierProfileConcurrencyInterceptor _supplierProfileConcurrencyInterceptor = new();
     private readonly IntegrationAdminProfileConcurrencyInterceptor _adminProfileConcurrencyInterceptor = new();
     private readonly IntegrationSupplierReapplicationReviewConcurrencyInterceptor _reapplicationReviewConcurrencyInterceptor = new();
     private readonly FakePasswordResetEmailSender _passwordResetEmailSender = new();
+    private readonly RecordingProductImageMalwareScanner _productImageMalwareScanner = new();
     private string? _testConnectionString;
     private bool _databaseCreated;
     private bool _ownershipMarkerCreated;
     private bool _storageCreated;
+    private bool _productImageStorageCreated;
     private SupplierIntegrationWebApplicationFactory? _factory;
     private HttpClient? _client;
 
     public SupplierIntegrationFixture()
     {
         _storageRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), _storageName));
+        _productImageStorageRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), _productImageStorageName));
     }
 
     public string DatabaseName => _databaseName;
     public string StorageRoot => _storageRoot;
+    public string ProductImageStorageRoot => _productImageStorageRoot;
     public int RegistrationCategoryId { get; private set; }
     public Guid AdminUserId { get; private set; }
     public string AdminEmail { get; private set; } = string.Empty;
     public string AdminPassword { get; } = "AdminIntegrationPassword-LocalDB-2026!";
     public FakePasswordResetEmailSender PasswordResetEmailSender => _passwordResetEmailSender;
+    public RecordingProductImageMalwareScanner ProductImageMalwareScanner => _productImageMalwareScanner;
     public string AdminAccessToken { get; private set; } = string.Empty;
     public HttpClient Client => _client ?? throw new InvalidOperationException("Fixture is not initialized.");
     public IServiceProvider Services => _factory?.Services ?? throw new InvalidOperationException("Fixture is not initialized.");
     internal IntegrationDbCommandInterceptor CommandInterceptor => _commandInterceptor;
+    internal IntegrationProductImageCommitInterceptor ProductImageCommitInterceptor => _productImageCommitInterceptor;
+    internal IntegrationProductImageVerificationInterceptor ProductImageVerificationInterceptor => _productImageVerificationInterceptor;
     internal IntegrationReviewConcurrencyInterceptor ReviewConcurrencyInterceptor => _reviewConcurrencyInterceptor;
     internal IntegrationSupplierProfileConcurrencyInterceptor SupplierProfileConcurrencyInterceptor => _supplierProfileConcurrencyInterceptor;
     internal IntegrationAdminProfileConcurrencyInterceptor AdminProfileConcurrencyInterceptor => _adminProfileConcurrencyInterceptor;
@@ -85,10 +100,13 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             await ApplyExpectedMigrationsAsync();
             await SeedRegistrationCategoryAsync();
             CreatePrivateStorageRoot();
+            CreatePrivateProductImageStorageRoot();
 
             _factory = new SupplierIntegrationWebApplicationFactory(
-                GetTestConnectionString(), _storageRoot, _testSigningKey,
-                _commandInterceptor, _reviewConcurrencyInterceptor, _supplierProfileConcurrencyInterceptor,
+                GetTestConnectionString(), _storageRoot, _productImageStorageRoot, _testSigningKey,
+                _productImageMalwareScanner, _commandInterceptor, _productImageCommitInterceptor,
+                _productImageVerificationInterceptor,
+                _reviewConcurrencyInterceptor, _supplierProfileConcurrencyInterceptor,
                 _adminProfileConcurrencyInterceptor, _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender);
             using (_factory.OverrideProcessEnvironmentForStartup())
             {
@@ -301,6 +319,41 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             .IssueAccessToken(userId, role, sessionId, user.TokenVersion).AccessToken;
     }
 
+    public string IssueExpiredToken(Guid userId, string role)
+    {
+        using var scope = _factory!.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var user = db.Users.Single(candidate => candidate.Id == userId);
+        var now = DateTimeOffset.UtcNow;
+        var sessionId = Guid.NewGuid();
+        db.AuthSessions.Add(new AuthSession
+        {
+            Id = sessionId,
+            UserId = userId,
+            Role = role,
+            CreatedAtUtc = now.UtcDateTime,
+            LastActivityAtUtc = now.UtcDateTime,
+            IdleExpiresAtUtc = now.UtcDateTime.AddHours(1),
+            AbsoluteExpiresAtUtc = now.UtcDateTime.AddHours(1)
+        });
+        db.SaveChanges();
+
+        var payload = new JwtPayload
+        {
+            { JwtRegisteredClaimNames.Iss, "ecommerce-supplier-integration-tests" },
+            { JwtRegisteredClaimNames.Aud, "ecommerce-supplier-integration-client" },
+            { JwtOptions.SubjectClaimType, userId.ToString("D") },
+            { JwtOptions.RoleClaimType, role },
+            { JwtOptions.TokenVersionClaimType, user.TokenVersion },
+            { JwtRegisteredClaimNames.Iat, now.AddMinutes(-30).ToUnixTimeSeconds() },
+            { JwtRegisteredClaimNames.Exp, now.AddMinutes(-20).ToUnixTimeSeconds() },
+            { JwtOptions.SessionClaimType, sessionId.ToString("D") }
+        };
+        var key = new SymmetricSecurityKey(Convert.FromBase64String(_testSigningKey));
+        var header = new JwtHeader(new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(header, payload));
+    }
+
     public async Task<string> LoginAsync(string email, string password)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
@@ -347,6 +400,50 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         _testConnectionString = builder.ConnectionString;
         VerifyTestConnectionString(_testConnectionString, _databaseName);
         return _testConnectionString;
+    }
+
+    public async Task EnableReadCommittedSnapshotAsync()
+        => await SetReadCommittedSnapshotAsync(enabled: true);
+
+    public async Task DisableReadCommittedSnapshotAsync()
+        => await SetReadCommittedSnapshotAsync(enabled: false);
+
+    private async Task SetReadCommittedSnapshotAsync(bool enabled)
+    {
+        var connectionString = GetTestConnectionString();
+        VerifyTestConnectionString(connectionString, _databaseName);
+
+        await using (var target = new SqlConnection(connectionString))
+        {
+            await target.OpenAsync();
+            await VerifyConnectedDatabaseAsync(target, _databaseName);
+            await VerifyOwnershipMarkerAsync(target);
+        }
+
+        var masterBuilder = new SqlConnectionStringBuilder(connectionString)
+        {
+            InitialCatalog = "master"
+        };
+        await using (var master = new SqlConnection(masterBuilder.ConnectionString))
+        {
+            await master.OpenAsync();
+            await VerifyConnectedDatabaseAsync(master, "master");
+            await using var alter = master.CreateCommand();
+            var setting = enabled ? "ON" : "OFF";
+            alter.CommandText = $"ALTER DATABASE {QuoteIdentifier(_databaseName)} SET READ_COMMITTED_SNAPSHOT {setting} WITH ROLLBACK IMMEDIATE;";
+            await alter.ExecuteNonQueryAsync();
+        }
+
+        await using var verify = new SqlConnection(connectionString);
+        await verify.OpenAsync();
+        await VerifyConnectedDatabaseAsync(verify, _databaseName);
+        await VerifyOwnershipMarkerAsync(verify);
+        await using var state = verify.CreateCommand();
+        state.CommandText = "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID();";
+        if (Convert.ToInt32(await state.ExecuteScalarAsync()) != (enabled ? 1 : 0))
+        {
+            throw new InvalidOperationException($"READ_COMMITTED_SNAPSHOT did not match the requested state on the owned disposable integration database (enabled: {enabled}).");
+        }
     }
 
     private async Task CreateAndVerifyDatabaseAsync()
@@ -482,6 +579,35 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         }
     }
 
+    private void CreatePrivateProductImageStorageRoot()
+    {
+        EnsureSafeProductImageStoragePath(_productImageStorageRoot);
+        if (Directory.Exists(_productImageStorageRoot) || File.Exists(_productImageStorageRoot))
+        {
+            throw new IOException("The generated Product Image storage path already exists; refusing to adopt it.");
+        }
+
+        Directory.CreateDirectory(_productImageStorageRoot);
+        try
+        {
+            var markerPath = Path.Combine(_productImageStorageRoot, "__integration-owner");
+            using var marker = new FileStream(markerPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var writer = new StreamWriter(marker);
+            writer.Write(_ownerToken.ToString("N"));
+            writer.Flush();
+            _productImageStorageCreated = true;
+        }
+        catch
+        {
+            if (Directory.Exists(_productImageStorageRoot))
+            {
+                Directory.Delete(_productImageStorageRoot, recursive: true);
+            }
+
+            throw;
+        }
+    }
+
     private async Task VerifyApplicationIsolationAsync()
     {
         var services = _factory!.Services;
@@ -497,6 +623,16 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         if (!string.Equals(Path.GetFullPath(storageOptions.RootPath), _storageRoot, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Application document storage did not resolve to the private integration directory.");
+        }
+
+        var productImageStorageOptions = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ProductImageStorageOptions>>().Value;
+        if (!string.Equals(Path.GetFullPath(productImageStorageOptions.RootPath), _productImageStorageRoot, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_storageRoot, _productImageStorageRoot, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetDirectoryName(_storageRoot), Path.GetDirectoryName(_productImageStorageRoot), StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(Path.GetFileName(_storageRoot)) ||
+            string.IsNullOrWhiteSpace(Path.GetFileName(_productImageStorageRoot)))
+        {
+            throw new InvalidOperationException("Application Product Image storage did not resolve to its separate private integration directory.");
         }
 
         await using var scope = services.CreateAsyncScope();
@@ -628,6 +764,31 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         return Task.CompletedTask;
     }
 
+    private Task CleanupOwnedProductImageStorageAsync()
+    {
+        if (!_productImageStorageCreated)
+        {
+            return Task.CompletedTask;
+        }
+
+        EnsureSafeProductImageStoragePath(_productImageStorageRoot);
+        var marker = Path.Combine(_productImageStorageRoot, "__integration-owner");
+        if (!File.Exists(marker) ||
+            !string.Equals(File.ReadAllText(marker), _ownerToken.ToString("N"), StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Private Product Image storage ownership marker did not match; refusing cleanup.");
+        }
+
+        Directory.Delete(_productImageStorageRoot, recursive: true);
+        if (Directory.Exists(_productImageStorageRoot))
+        {
+            throw new IOException("Private Product Image integration storage still exists after cleanup.");
+        }
+
+        _productImageStorageCreated = false;
+        return Task.CompletedTask;
+    }
+
     private async Task CleanupAllOwnedResourcesAsync()
     {
         List<Exception>? failures = null;
@@ -652,6 +813,15 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         try
         {
             await CleanupOwnedStorageAsync();
+        }
+        catch (Exception failure)
+        {
+            (failures ??= []).Add(failure);
+        }
+
+        try
+        {
+            await CleanupOwnedProductImageStorageAsync();
         }
         catch (Exception failure)
         {
@@ -756,6 +926,20 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         }
     }
 
+    private void EnsureSafeProductImageStoragePath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var tempRoot = Path.GetFullPath(Path.GetTempPath());
+        if (!string.Equals(fullPath, _productImageStorageRoot, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetDirectoryName(fullPath), tempRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetFileName(fullPath), _productImageStorageName, StringComparison.Ordinal) ||
+            !_productImageStorageName.StartsWith("EcommerceSupplierIntegrationProductImages_", StringComparison.Ordinal) ||
+            !Guid.TryParseExact(_productImageStorageName["EcommerceSupplierIntegrationProductImages_".Length..], "N", out _))
+        {
+            throw new InvalidOperationException("Refusing to create or delete a path outside this fixture's Product Image storage root.");
+        }
+    }
+
     private static string QuoteIdentifier(string identifier)
     {
         if (identifier.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '_'))
@@ -769,8 +953,12 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     private sealed class SupplierIntegrationWebApplicationFactory(
         string connectionString,
         string storageRoot,
+        string productImageStorageRoot,
         string signingKey,
+        RecordingProductImageMalwareScanner productImageMalwareScanner,
         IntegrationDbCommandInterceptor commandInterceptor,
+        IntegrationProductImageCommitInterceptor productImageCommitInterceptor,
+        IntegrationProductImageVerificationInterceptor productImageVerificationInterceptor,
         IntegrationReviewConcurrencyInterceptor reviewConcurrencyInterceptor,
         IntegrationSupplierProfileConcurrencyInterceptor supplierProfileConcurrencyInterceptor,
         IntegrationAdminProfileConcurrencyInterceptor adminProfileConcurrencyInterceptor,
@@ -784,6 +972,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             ["Jwt:Audience"] = "ecommerce-supplier-integration-client",
             ["Jwt:SigningKey"] = signingKey,
             ["SupplierIdentityDocumentStorage:RootPath"] = storageRoot,
+            ["ProductImageStorage:RootPath"] = productImageStorageRoot,
             ["GoogleAuth:AllowedOrigin"] = "https://integration.test",
             ["AuthSession:AllowedOrigin"] = "https://integration.test",
             ["PasswordReset:FrontendResetUrl"] = "https://integration.test/reset-password",
@@ -801,6 +990,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 ["Jwt__Audience"] = _settings["Jwt:Audience"],
                 ["Jwt__SigningKey"] = signingKey,
                 ["SupplierIdentityDocumentStorage__RootPath"] = storageRoot,
+                ["ProductImageStorage__RootPath"] = productImageStorageRoot,
                 ["GoogleAuth__AllowedOrigin"] = _settings["GoogleAuth:AllowedOrigin"],
                 ["AuthSession__AllowedOrigin"] = _settings["AuthSession:AllowedOrigin"],
                 ["Cors__AllowedOrigins__0"] = _settings["Cors:AllowedOrigins:0"]
@@ -824,12 +1014,16 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 services.RemoveAll<IHostedService>();
                 services.RemoveAll<ISupplierDocumentMalwareScanner>();
                 services.AddSingleton<ISupplierDocumentMalwareScanner, SyntheticCleanScanner>();
+                services.RemoveAll<IProductImageMalwareScanner>();
+                services.AddSingleton<IProductImageMalwareScanner>(productImageMalwareScanner);
                 services.RemoveAll<IEmailSender>();
                 services.AddSingleton<IEmailSender>(passwordResetEmailSender);
                 services.RemoveAll<ApplicationDbContext>();
                 services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
                 services.AddSingleton(commandInterceptor);
+                services.AddSingleton(productImageCommitInterceptor);
+                services.AddSingleton(productImageVerificationInterceptor);
                 services.AddSingleton(reviewConcurrencyInterceptor);
                 services.AddSingleton(supplierProfileConcurrencyInterceptor);
                 services.AddSingleton(adminProfileConcurrencyInterceptor);
@@ -838,6 +1032,8 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                     options.UseSqlServer(connectionString)
                         .AddInterceptors(
                             provider.GetRequiredService<IntegrationDbCommandInterceptor>(),
+                            provider.GetRequiredService<IntegrationProductImageCommitInterceptor>(),
+                            provider.GetRequiredService<IntegrationProductImageVerificationInterceptor>(),
                             provider.GetRequiredService<IntegrationReviewConcurrencyInterceptor>(),
                             provider.GetRequiredService<IntegrationSupplierProfileConcurrencyInterceptor>(),
                             provider.GetRequiredService<IntegrationAdminProfileConcurrencyInterceptor>(),
@@ -885,6 +1081,102 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(SupplierDocumentMalwareScanResult.Clean());
         }
+    }
+}
+
+public sealed class RecordingProductImageMalwareScanner : IProductImageMalwareScanner
+{
+    private readonly object _gate = new();
+    private readonly List<byte[]> _scanned = [];
+    private ProductImageScannerPause? _pauseNextScan;
+
+    public ProductImageMalwareVerdict Verdict { get; set; } = ProductImageMalwareVerdict.Clean;
+
+    public IReadOnlyList<byte[]> ScannedContents
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _scanned.Select(bytes => bytes.ToArray()).ToArray();
+            }
+        }
+    }
+
+    public void Reset(ProductImageMalwareVerdict verdict = ProductImageMalwareVerdict.Clean)
+    {
+        lock (_gate)
+        {
+            foreach (var bytes in _scanned)
+            {
+                Array.Clear(bytes);
+            }
+
+            _scanned.Clear();
+            Verdict = verdict;
+        }
+    }
+
+    public ProductImageScannerPause PauseNextScan()
+        => PauseNextScans(1);
+
+    public ProductImageScannerPause PauseNextScans(int scanCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scanCount);
+        lock (_gate)
+        {
+            var pause = new ProductImageScannerPause(scanCount);
+            _pauseNextScan = pause;
+            return pause;
+        }
+    }
+
+    public async Task<ProductImageMalwareScanResult> ScanAsync(Stream image, CancellationToken cancellationToken)
+    {
+        await using var copy = new MemoryStream();
+        await image.CopyToAsync(copy, cancellationToken);
+        ProductImageScannerPause? pause;
+        ProductImageMalwareVerdict verdict;
+        lock (_gate)
+        {
+            _scanned.Add(copy.ToArray());
+            pause = _pauseNextScan;
+            if (pause?.Arrive() == true)
+            {
+                _pauseNextScan = null;
+            }
+            verdict = Verdict;
+        }
+
+        if (pause is not null)
+        {
+            pause.ReachedSource.TrySetResult(true);
+            await pause.Continue.WaitAsync(cancellationToken);
+        }
+
+        return new ProductImageMalwareScanResult(verdict);
+    }
+}
+
+public sealed class ProductImageScannerPause(int expectedScans)
+{
+    internal TaskCompletionSource<bool> ReachedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource<bool> ContinueSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _arrivals;
+    public Task Reached => ReachedSource.Task;
+    internal Task Continue => ContinueSource.Task;
+    public void Resume() => ContinueSource.TrySetResult(true);
+
+    internal bool Arrive()
+    {
+        _arrivals++;
+        if (_arrivals == expectedScans)
+        {
+            ReachedSource.TrySetResult(true);
+            return true;
+        }
+
+        return false;
     }
 }
 

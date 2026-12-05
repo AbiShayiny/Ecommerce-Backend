@@ -11,11 +11,13 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private int _failDocumentAuditBeforeExecution;
     private int _failReapplicationHistoryInsert;
     private int _failPasswordResetSessionRevocation;
+    private int _failAfterProductImageInsert;
     private int _registrationFailureCount;
     private int _reviewFailureCount;
     private int _documentAuditFailureCount;
     private int _reapplicationFailureCount;
     private int _passwordResetRevocationFailureCount;
+    private int _productImageFailureCount;
     private int _queryCount;
 
     internal int RegistrationFailureCount => Volatile.Read(ref _registrationFailureCount);
@@ -23,6 +25,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     internal int DocumentAuditFailureCount => Volatile.Read(ref _documentAuditFailureCount);
     internal int ReapplicationFailureCount => Volatile.Read(ref _reapplicationFailureCount);
     internal int PasswordResetRevocationFailureCount => Volatile.Read(ref _passwordResetRevocationFailureCount);
+    internal int ProductImageFailureCount => Volatile.Read(ref _productImageFailureCount);
     internal int QueryCount => Volatile.Read(ref _queryCount);
 
     internal void ResetQueryCount() => Interlocked.Exchange(ref _queryCount, 0);
@@ -73,6 +76,14 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         if (Interlocked.CompareExchange(ref _failPasswordResetSessionRevocation, 1, 0) != 0)
         {
             throw new InvalidOperationException("A password reset session-revocation failure is already armed.");
+        }
+    }
+
+    internal void FailAfterProductImageInsert()
+    {
+        if (Interlocked.CompareExchange(ref _failAfterProductImageInsert, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("A Product Image persistence failure is already armed.");
         }
     }
 
@@ -148,6 +159,15 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
             await result.DisposeAsync();
             throw new InjectedIntegrationDatabaseFailureException(
                 "Injected failure after SQL Server executed the Supplier reapplication history insert.");
+        }
+
+        if (command.CommandText.Contains("INSERT INTO [ProductImage]", StringComparison.OrdinalIgnoreCase) &&
+            Interlocked.CompareExchange(ref _failAfterProductImageInsert, 0, 1) == 1)
+        {
+            Interlocked.Increment(ref _productImageFailureCount);
+            await result.DisposeAsync();
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Injected failure after SQL Server executed the Product Image insert.");
         }
 
         return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);

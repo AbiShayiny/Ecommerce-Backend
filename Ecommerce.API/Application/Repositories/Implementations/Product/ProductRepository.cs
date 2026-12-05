@@ -168,6 +168,34 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
         }
 
+        public Task<ProductEntity?> GetOwnedProductImageUploadPreflightAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken) =>
+            _dbContext.Set<ProductEntity>()
+                .AsNoTracking()
+                .Include(product => product.Images)
+                .Where(product => product.Id == productId && product.SupplierId == supplierId)
+                .SingleOrDefaultAsync(cancellationToken);
+
+        public async Task<ProductEntity?> LockOwnedProductForImageUploadAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken)
+        {
+            var product = await ProductsWithUpdateLock(productId).AsTracking()
+                .SingleOrDefaultAsync(
+                    candidate => candidate.Id == productId && candidate.SupplierId == supplierId,
+                    cancellationToken);
+            if (product is null)
+            {
+                return null;
+            }
+
+            await _dbContext.Entry(product).Collection(candidate => candidate.Images).LoadAsync(cancellationToken);
+            return product;
+        }
+
         public Task<ProductEntity?> GetProductForImageModerationAsync(
             int productId,
             CancellationToken cancellationToken)

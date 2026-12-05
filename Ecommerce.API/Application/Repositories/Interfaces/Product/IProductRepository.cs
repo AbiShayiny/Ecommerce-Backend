@@ -121,6 +121,22 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             int supplierId,
             CancellationToken cancellationToken);
 
+        /// <summary>Reads only the state needed to reject ineligible uploads before file processing.</summary>
+        Task<ProductEntity?> GetOwnedProductImageUploadPreflightAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Locks the owned Product row using the catalogue write-lock protocol, then loads every image
+        /// state. The caller must hold a transaction and acquire account/Supplier locks first.
+        /// Every image mutation must use this order so count and display-order assignment serialize.
+        /// </summary>
+        Task<ProductEntity?> LockOwnedProductForImageUploadAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
         /// <summary>
         /// Queries by Product ID and returns a tracked Product entity, or null if missing.
         /// Includes Draft, Published, and Deactivated products in either Active or Suspended
