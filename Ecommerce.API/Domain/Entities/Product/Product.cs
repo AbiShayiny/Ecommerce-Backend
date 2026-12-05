@@ -215,7 +215,7 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 
         public bool CanRemoveImage(int imageId)
         {
-            if (imageId <= 0)
+            if (imageId <= 0 || ModerationStatus == ProductModerationStatus.Suspended)
             {
                 return false;
             }

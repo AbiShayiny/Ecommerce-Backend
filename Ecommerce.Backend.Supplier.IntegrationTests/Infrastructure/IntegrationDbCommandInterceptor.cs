@@ -19,6 +19,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private int _passwordResetRevocationFailureCount;
     private int _productImageFailureCount;
     private int _queryCount;
+    private TaskCompletionSource<bool>? _nextSupplierStateRead;
 
     internal int RegistrationFailureCount => Volatile.Read(ref _registrationFailureCount);
     internal int ReviewFailureCount => Volatile.Read(ref _reviewFailureCount);
@@ -29,6 +30,17 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     internal int QueryCount => Volatile.Read(ref _queryCount);
 
     internal void ResetQueryCount() => Interlocked.Exchange(ref _queryCount, 0);
+
+    internal TaskCompletionSource<bool> ObserveNextSupplierStateRead()
+    {
+        var observation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (Interlocked.CompareExchange(ref _nextSupplierStateRead, observation, null) is not null)
+        {
+            throw new InvalidOperationException("A Supplier-state query observation is already armed.");
+        }
+
+        return observation;
+    }
 
     internal void FailAfterUserInsertFor(string email)
     {
@@ -111,6 +123,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         InterceptionResult<DbDataReader> result,
         CancellationToken cancellationToken = default)
     {
+        ObserveSupplierStateRead(command);
         if (command.CommandText.Contains("INSERT INTO [SupplierIdentityDocumentAccessAudit]", StringComparison.OrdinalIgnoreCase)
             && Interlocked.CompareExchange(ref _failDocumentAuditBeforeExecution, 0, 1) == 1)
         {
@@ -120,6 +133,16 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         }
 
         return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<object> result,
+        CancellationToken cancellationToken = default)
+    {
+        ObserveSupplierStateRead(command);
+        return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
     }
 
     public override async ValueTask<DbDataReader> ReaderExecutedAsync(
@@ -208,6 +231,14 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private bool ConsumeReapplicationFailure(DbCommand command) =>
         command.CommandText.Contains("INSERT INTO [SupplierReapplicationHistory]", StringComparison.OrdinalIgnoreCase) &&
         Interlocked.CompareExchange(ref _failReapplicationHistoryInsert, 0, 1) == 1;
+
+    private void ObserveSupplierStateRead(DbCommand command)
+    {
+        if (command.CommandText.Contains("[Suppliers]", StringComparison.OrdinalIgnoreCase))
+        {
+            Interlocked.Exchange(ref _nextSupplierStateRead, null)?.TrySetResult(true);
+        }
+    }
 }
 
 internal sealed class InjectedIntegrationDatabaseFailureException(string message) : Exception(message);

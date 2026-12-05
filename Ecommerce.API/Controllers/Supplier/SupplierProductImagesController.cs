@@ -21,6 +21,7 @@ namespace Ecommerce_Backend.Controllers.Supplier;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SupplierProductImagesController(
     IProductImageUploadService uploads,
+    IProductImageDeletionService deletions,
     ILogger<SupplierProductImagesController> logger) : ControllerBase
 {
     private const int MaximumRequestBytes = 6 * 1024 * 1024;
@@ -169,6 +170,85 @@ public sealed class SupplierProductImagesController(
         {
             logger.LogError("Product Image upload failed. Failure type {FailureType}.", exception.GetType().Name);
             return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "The image upload failed.");
+        }
+    }
+
+    [HttpDelete("{productId:int}/images/{imageId:int}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Delete(int productId, int imageId, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (productId <= 0 || imageId <= 0)
+        {
+            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Product and image IDs must be positive.");
+        }
+
+        var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
+        var sessionClaim = User.FindFirst(JwtOptions.SessionClaimType)?.Value;
+        if (account is null || !Guid.TryParseExact(sessionClaim, "D", out var sessionId) || sessionId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await deletions.DeleteAsync(
+                productId, imageId, User, account, sessionId, cancellationToken);
+            return result.Status switch
+            {
+                ProductImageDeletionStatus.Deleted => NoContent(),
+                ProductImageDeletionStatus.Unauthorized => Unauthorized(),
+                ProductImageDeletionStatus.Forbidden => Forbid(),
+                ProductImageDeletionStatus.NotFound => Problem(
+                    statusCode: StatusCodes.Status404NotFound, title: "Product image not found."),
+                ProductImageDeletionStatus.Conflict => ConflictProblem(
+                    "ProductImageConflict", "The Product state does not allow this image to be deleted."),
+                ProductImageDeletionStatus.DatabaseUnavailable => Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Product Image deletion is temporarily unavailable."),
+                ProductImageDeletionStatus.PersistenceOutcomeUnknown => Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "The deletion outcome could not be confirmed. Contact support before retrying."),
+                _ => Problem(statusCode: StatusCodes.Status500InternalServerError, title: "The image deletion failed.")
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ProductImageDeletionOutcomeUnknownException)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "The deletion outcome could not be confirmed. Contact support before retrying.");
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ConflictProblem("ConcurrentImageMutation", "The Product images changed during deletion.");
+        }
+        catch (Exception exception) when (GetSqlErrorNumber(exception) == 1205)
+        {
+            return ConflictProblem("ConcurrentImageMutation", "The Product images changed during deletion.");
+        }
+        catch (Exception exception) when (IsTemporaryDatabaseFailure(exception))
+        {
+            logger.LogWarning("Product Image deletion database dependency unavailable. Failure type {FailureType}.",
+                exception.GetType().Name);
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Product Image deletion is temporarily unavailable.");
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Product Image deletion failed. Failure type {FailureType}.", exception.GetType().Name);
+            return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "The image deletion failed.");
         }
     }
 

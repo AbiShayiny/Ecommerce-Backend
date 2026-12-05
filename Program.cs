@@ -433,6 +433,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddSingleton<ISupplierDocumentMalwareScanner, ClamAvSupplierDocumentMalwareScanner>();
                 builder.Services.AddSingleton<IProductImageMalwareScanner, ProductImageMalwareScannerAdapter>();
                 builder.Services.AddSingleton<IProductImagePersistenceVerifier, ProductImagePersistenceVerifier>();
+                builder.Services.AddSingleton<IProductImageDeletionVerifier, ProductImageDeletionVerifier>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanJobRepository, SupplierIdentityDocumentScanJobRepository>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanCoordinator, SupplierIdentityDocumentScanCoordinator>();
                 builder.Services.AddHostedService<SupplierIdentityDocumentScanWorker>();
@@ -448,6 +449,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IProductRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductService, ProductService>();
                 builder.Services.AddScoped<IProductImageUploadService, ProductImageUploadService>();
+                builder.Services.AddScoped<IProductImageDeletionService, ProductImageDeletionService>();
                 builder.Services.AddScoped<IValidator<CreateProductRequest>, CreateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<UpdateProductRequest>, UpdateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<UploadProductImageRequest>, UploadProductImageRequestValidator>();

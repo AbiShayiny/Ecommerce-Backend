@@ -196,7 +196,9 @@ public sealed class LocalProductImageStorage(
         cancellationToken.ThrowIfCancellationRequested();
         var paths = GetPaths();
         EnsureDirectories(paths);
-        DeleteIfPresent(GetPath(paths.Images, storageKey));
+        var finalPath = GetPath(paths.Images, storageKey);
+        EnsureSafeLeaf(paths, finalPath, allowMissing: true);
+        DeleteIfPresent(finalPath);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.CompletedTask;
     }
