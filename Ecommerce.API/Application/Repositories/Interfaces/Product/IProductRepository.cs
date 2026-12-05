@@ -138,6 +138,15 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             CancellationToken cancellationToken);
 
         /// <summary>
+        /// Locks the owned Product row using the same write-lock protocol as upload and deletion,
+        /// then loads the complete image collection for the reorder transaction.
+        /// </summary>
+        Task<ProductEntity?> LockOwnedProductForImageReorderingAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
         /// Queries by Product ID and returns a tracked Product entity, or null if missing.
         /// Includes Draft, Published, and Deactivated products in either Active or Suspended
         /// moderation states so suspended Products can be reinstated. Leaves Images and

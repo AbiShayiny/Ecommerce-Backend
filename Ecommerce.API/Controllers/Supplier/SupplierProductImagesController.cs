@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using FluentValidation;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
@@ -22,6 +23,7 @@ namespace Ecommerce_Backend.Controllers.Supplier;
 public sealed class SupplierProductImagesController(
     IProductImageUploadService uploads,
     IProductImageDeletionService deletions,
+    IProductImageReorderingService reorderings,
     ILogger<SupplierProductImagesController> logger) : ControllerBase
 {
     private const int MaximumRequestBytes = 6 * 1024 * 1024;
@@ -249,6 +251,110 @@ public sealed class SupplierProductImagesController(
         {
             logger.LogError("Product Image deletion failed. Failure type {FailureType}.", exception.GetType().Name);
             return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "The image deletion failed.");
+        }
+    }
+
+    [HttpPut("{productId:int}/images/order")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(4096)]
+    [ProducesResponseType<IReadOnlyList<SupplierProductImageResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Reorder(
+        int productId,
+        [FromBody] ReorderProductImagesRequest? request,
+        [FromServices] IValidator<ReorderProductImagesRequest> validator,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (productId <= 0)
+        {
+            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Product ID must be positive.");
+        }
+
+        if (request is null)
+        {
+            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "A JSON request body is required.");
+        }
+
+        var validation = await validator.ValidateAsync(request, cancellationToken);
+        foreach (var error in validation.Errors)
+        {
+            ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
+        var sessionClaim = User.FindFirst(JwtOptions.SessionClaimType)?.Value;
+        if (account is null || !Guid.TryParseExact(sessionClaim, "D", out var sessionId) || sessionId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await reorderings.ReorderAsync(
+                productId, User, account, sessionId, request, cancellationToken);
+            return result.Status switch
+            {
+                ProductImageReorderingStatus.Reordered when result.Images is not null => Ok(result.Images),
+                ProductImageReorderingStatus.InvalidRequest => Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "The imageIds must describe a valid complete ordering."),
+                ProductImageReorderingStatus.Unauthorized => Unauthorized(),
+                ProductImageReorderingStatus.Forbidden => Forbid(),
+                ProductImageReorderingStatus.NotFound => Problem(
+                    statusCode: StatusCodes.Status404NotFound, title: "Product not found."),
+                ProductImageReorderingStatus.Conflict => ConflictProblem(
+                    "ProductImageOrderConflict", "The Product image collection or state changed."),
+                ProductImageReorderingStatus.DatabaseUnavailable => Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Product Image ordering is temporarily unavailable."),
+                _ => Problem(statusCode: StatusCodes.Status500InternalServerError,
+                    title: "The Product images could not be reordered.")
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ProductImageReorderOutcomeUnknownException)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "The reorder outcome could not be confirmed. Retrieve the Product details before retrying.");
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ConflictProblem("ConcurrentImageMutation", "The Product images changed during reordering.");
+        }
+        catch (Exception exception) when (GetSqlErrorNumber(exception) == 1205)
+        {
+            return ConflictProblem("ConcurrentImageMutation", "The Product images changed during reordering.");
+        }
+        catch (Exception exception) when (IsTemporaryDatabaseFailure(exception))
+        {
+            logger.LogWarning("Product Image reorder database dependency unavailable. Failure type {FailureType}.",
+                exception.GetType().Name);
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Product Image ordering is temporarily unavailable.");
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Product Image reorder failed. Failure type {FailureType}.", exception.GetType().Name);
+            return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                title: "The Product images could not be reordered.");
         }
     }
 

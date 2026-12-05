@@ -439,6 +439,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddSingleton<IProductImageMalwareScanner, ProductImageMalwareScannerAdapter>();
                 builder.Services.AddSingleton<IProductImagePersistenceVerifier, ProductImagePersistenceVerifier>();
                 builder.Services.AddSingleton<IProductImageDeletionVerifier, ProductImageDeletionVerifier>();
+                builder.Services.AddSingleton<IProductImageReorderVerifier, ProductImageReorderVerifier>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanJobRepository, SupplierIdentityDocumentScanJobRepository>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanCoordinator, SupplierIdentityDocumentScanCoordinator>();
                 builder.Services.AddHostedService<SupplierIdentityDocumentScanWorker>();
@@ -458,9 +459,11 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<ProductReviewsQuery>, ProductReviewsQueryValidator>();
                 builder.Services.AddScoped<IProductImageUploadService, ProductImageUploadService>();
                 builder.Services.AddScoped<IProductImageDeletionService, ProductImageDeletionService>();
+                builder.Services.AddScoped<IProductImageReorderingService, ProductImageReorderingService>();
                 builder.Services.AddScoped<IValidator<CreateProductRequest>, CreateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<UpdateProductRequest>, UpdateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<UploadProductImageRequest>, UploadProductImageRequestValidator>();
+                builder.Services.AddScoped<IValidator<ReorderProductImagesRequest>, ReorderProductImagesRequestValidator>();
                 builder.Services.AddScoped<IValidator<SupplierProductListQuery>, SupplierProductListQueryValidator>();
                 builder.Services.AddScoped<IValidator<ProductListQuery>, ProductListQueryValidator>();
                 builder.Services.AddScoped<IProductCheckoutInventory, ProductRepository>();
