@@ -178,6 +178,12 @@ namespace Ecommerce_Backend
 
             app.Use(async (context, next) =>
             {
+                if (context.Request.Path.Equals(
+                    "/api/admin/products/images/pending", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                }
+
                 if (!context.Request.IsHttps && HttpMethods.IsPost(context.Request.Method) &&
                     (context.Request.Path == "/api/auth/refresh" ||
                      context.Request.Path == "/api/auth/refresh/" ||
@@ -493,6 +499,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IAdminProfileUpdateService, AdminProfileUpdateService>();
                 builder.Services.AddScoped<IValidator<UpdateAdminProfileRequest>, UpdateAdminProfileRequestValidator>();
                 builder.Services.AddScoped<IAdminOrderReadService, AdminOrderReadService>();
+                builder.Services.AddScoped<IAdminPendingProductImagesService, AdminPendingProductImagesService>();
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddScoped<AdminSupplierApprovalService>();
                 builder.Services.AddScoped<IValidator<SupplierApprovalRequest>, SupplierApprovalRequestValidator>();
