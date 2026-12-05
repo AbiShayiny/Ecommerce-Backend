@@ -21,6 +21,7 @@ using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
 
 namespace Ecommerce.Backend.Supplier.IntegrationTests;
 
+[Collection("Product Image SQL Integration")]
 public sealed partial class ProductImageUploadIntegrationTests(SupplierIntegrationFixture fixture)
     : IClassFixture<SupplierIntegrationFixture>
 {
@@ -389,13 +390,14 @@ public sealed partial class ProductImageUploadIntegrationTests(SupplierIntegrati
             Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
 
         var finalFilesBefore = GetStoredImageFileNames();
+        var failureCountBefore = fixture.CommandInterceptor.ProductImageFailureCount;
         fixture.ProductImageMalwareScanner.Reset();
         fixture.CommandInterceptor.FailAfterProductImageInsert();
         try
         {
             using var response = await SendUploadAsync(productId, bytes, token);
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-            Assert.Equal(1, fixture.CommandInterceptor.ProductImageFailureCount);
+            Assert.Equal(failureCountBefore + 1, fixture.CommandInterceptor.ProductImageFailureCount);
 
             await using var scope = fixture.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -420,12 +422,13 @@ public sealed partial class ProductImageUploadIntegrationTests(SupplierIntegrati
         var token = fixture.IssueToken(supplier.UserId, UserRoles.Supplier);
         var bytes = CreateImage(SKEncodedImageFormat.Png, 20, 20);
         fixture.ProductImageMalwareScanner.Reset();
+        var failureCountBefore = fixture.ProductImageCommitInterceptor.FailureCount;
         fixture.ProductImageCommitInterceptor.FailAfterCommit();
         try
         {
             using var response = await SendUploadAsync(productId, bytes, token);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-            Assert.Equal(1, fixture.ProductImageCommitInterceptor.FailureCount);
+            Assert.Equal(failureCountBefore + 1, fixture.ProductImageCommitInterceptor.FailureCount);
 
             await using var scope = fixture.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

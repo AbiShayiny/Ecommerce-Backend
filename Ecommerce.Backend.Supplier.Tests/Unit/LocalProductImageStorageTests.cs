@@ -128,6 +128,39 @@ public sealed class LocalProductImageStorageTests
         }
     }
 
+    [Fact]
+    public async Task FinalDeletionRejectsReparsePointLeaves()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            const string key = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            var target = Path.Combine(harness.Root, "outside-images-target.txt");
+            var link = Path.Combine(harness.Root, "Images", key);
+            await File.WriteAllTextAsync(target, "preserve this file");
+            try
+            {
+                File.CreateSymbolicLink(link, target);
+            }
+            catch (Exception failure) when (failure is UnauthorizedAccessException or PlatformNotSupportedException or IOException)
+            {
+                // Symlink creation is permission-gated on some Windows hosts; the production guard remains active.
+                return;
+            }
+
+            await Assert.ThrowsAsync<ProductImageStorageUnavailableException>(
+                () => storage.DeleteFinalAsync(key, CancellationToken.None));
+            Assert.True(File.Exists(link));
+            Assert.Equal("preserve this file", await File.ReadAllTextAsync(target));
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
     private sealed class StorageHarness : IDisposable
     {
         private readonly string _name = $"ProductImageStorageTests_{Guid.NewGuid():N}";

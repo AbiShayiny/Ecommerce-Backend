@@ -8,6 +8,7 @@ internal sealed class IntegrationProductImageCommitInterceptor : DbTransactionIn
     private int _failBeforeCommit;
     private int _failAfterCommit;
     private int _failureCount;
+    private CommitGate? _nextCommitGate;
 
     internal int FailureCount => Volatile.Read(ref _failureCount);
 
@@ -27,12 +28,30 @@ internal sealed class IntegrationProductImageCommitInterceptor : DbTransactionIn
         }
     }
 
+    internal CommitGate PauseNextCommit()
+    {
+        var gate = new CommitGate();
+        if (Interlocked.CompareExchange(ref _nextCommitGate, gate, null) is not null)
+        {
+            throw new InvalidOperationException("A Product Image commit pause is already armed.");
+        }
+
+        return gate;
+    }
+
     public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction,
         TransactionEventData eventData,
         InterceptionResult result,
         CancellationToken cancellationToken = default)
     {
+        var gate = Interlocked.Exchange(ref _nextCommitGate, null);
+        if (gate is not null)
+        {
+            gate.Reached.TrySetResult(true);
+            await gate.Release.Task.WaitAsync(cancellationToken);
+        }
+
         if (Interlocked.CompareExchange(ref _failBeforeCommit, 0, 1) == 1)
         {
             Interlocked.Increment(ref _failureCount);
@@ -57,5 +76,13 @@ internal sealed class IntegrationProductImageCommitInterceptor : DbTransactionIn
         }
 
         return base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+    }
+
+    internal sealed class CommitGate
+    {
+        internal TaskCompletionSource<bool> Reached { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }
