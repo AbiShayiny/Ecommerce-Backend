@@ -275,8 +275,9 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             CancellationToken cancellationToken)
         {
             var eligibleCategories = await categories.ListPublicAsync(cancellationToken);
-            return await repository.GetPublishedDetailAsync(
+            var product = await repository.GetPublishedDetailAsync(
                 productId, eligibleCategories.Select(category => category.Id).ToArray(), cancellationToken);
+            return product is null ? null : PublicProductDetailMapper.AddPublicImageUrls(product);
         }
 
         public async Task<SupplierProductDetailResult> GetOwnedDetailAsync(

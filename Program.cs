@@ -455,6 +455,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<AddCartItemRequest>, AddCartItemRequestValidator>();
                 builder.Services.AddScoped<IProductRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductService, ProductService>();
+                builder.Services.AddScoped<IPublicProductImageRetrievalService, PublicProductImageRetrievalService>();
                 builder.Services.AddScoped<IProductReviewRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductReviewService, ProductReviewService>();
                 builder.Services.AddScoped<IValidator<ProductReviewsQuery>, ProductReviewsQueryValidator>();
