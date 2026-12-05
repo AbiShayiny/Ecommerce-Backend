@@ -463,6 +463,8 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<CreateReviewRequest>, CreateReviewRequestValidator>();
                 builder.Services.AddScoped<IReviewUpdateRepository, ReviewUpdateRepository>();
                 builder.Services.AddScoped<IReviewUpdateService, ReviewUpdateService>();
+                builder.Services.AddScoped<IReviewDeletionRepository, ReviewDeletionRepository>();
+                builder.Services.AddScoped<IReviewDeletionService, ReviewDeletionService>();
                 builder.Services.AddScoped<IValidator<UpdateReviewRequest>, UpdateReviewRequestValidator>();
                 builder.Services.AddScoped<IProductImageUploadService, ProductImageUploadService>();
                 builder.Services.AddScoped<IProductImageDeletionService, ProductImageDeletionService>();

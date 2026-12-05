@@ -116,9 +116,9 @@ public sealed class ReviewUpdateTests
     [Fact]
     public void RecognizesEfConcurrencyButDoesNotTreatOtherFailuresAsConflicts()
     {
-        Assert.True(ReviewUpdateRepository.IsConcurrencyConflict(new DbUpdateConcurrencyException()));
-        Assert.False(ReviewUpdateRepository.IsConcurrencyConflict(new DbUpdateException("generic")));
-        Assert.False(ReviewUpdateRepository.IsConcurrencyConflict(new TimeoutException()));
+        Assert.True(OwnedReviewQueries.IsConcurrencyConflict(new DbUpdateConcurrencyException()));
+        Assert.False(OwnedReviewQueries.IsConcurrencyConflict(new DbUpdateException("generic")));
+        Assert.False(OwnedReviewQueries.IsConcurrencyConflict(new TimeoutException()));
     }
 
     private sealed class StubRepository(ReviewUpdatePersistenceResult result) : IReviewUpdateRepository

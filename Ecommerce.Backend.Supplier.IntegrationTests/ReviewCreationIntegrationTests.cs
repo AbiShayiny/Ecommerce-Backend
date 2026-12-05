@@ -149,9 +149,10 @@ public sealed partial class ProductReviewsIntegrationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ReviewWritesRejectInvalidExpiredRevokedInactiveAndRemovedRoleCredentials(bool update)
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task ReviewWritesRejectInvalidExpiredRevokedInactiveAndRemovedRoleCredentials(string method)
     {
         await using var scope = fixture.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -177,18 +178,22 @@ public sealed partial class ProductReviewsIntegrationTests
 
         foreach (var token in new[] { null, "invalid", expired, inactive.Token, removed.Token, revoked.Token })
         {
-            using var unauthorized = update
-                ? await PutReviewAsync(1, token, new { rating = 5 })
-                : await PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 });
+            using var unauthorized = await SendReviewWriteAsync(token);
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
         }
         foreach (var token in new[] { fixture.AdminAccessToken, supplierToken })
         {
-            using var forbidden = update
-                ? await PutReviewAsync(1, token, new { rating = 5 })
-                : await PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 });
+            using var forbidden = await SendReviewWriteAsync(token);
             Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         }
+
+        Task<HttpResponseMessage> SendReviewWriteAsync(string? token) => method switch
+        {
+            "POST" => PostReviewAsync(Guid.NewGuid(), token, new { productId = 1, rating = 5 }),
+            "PUT" => PutReviewAsync(1, token, new { rating = 5 }),
+            "DELETE" => DeleteReviewAsync("1", token),
+            _ => throw new ArgumentOutOfRangeException(nameof(method))
+        };
     }
 
     [Fact]
