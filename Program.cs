@@ -181,12 +181,13 @@ namespace Ecommerce_Backend
                 var isAdminPendingImageList = context.Request.Path.Equals(
                     "/api/admin/products/images/pending", StringComparison.OrdinalIgnoreCase);
                 var isAdminImagePreview = IsAdminProductImagePreviewPath(context.Request.Path);
-                if (isAdminPendingImageList || isAdminImagePreview)
+                var isAdminImageModeration = IsAdminProductImageModerationPath(context.Request.Path);
+                if (isAdminPendingImageList || isAdminImagePreview || isAdminImageModeration)
                 {
                     context.Response.Headers.CacheControl = "no-store";
                 }
 
-                if (isAdminImagePreview)
+                if (isAdminImagePreview || isAdminImageModeration)
                 {
                     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 }
@@ -230,6 +231,17 @@ namespace Ecommerce_Backend
                 string.Equals(segments[1], "admin", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(segments[2], "products", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(segments[4], "images", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAdminProductImageModerationPath(PathString path)
+        {
+            var segments = path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            return segments is { Length: 7 } &&
+                string.Equals(segments[0], "api", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[1], "admin", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[2], "products", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[4], "images", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[6], "moderation-status", StringComparison.OrdinalIgnoreCase);
         }
 
         private static WebApplication BuildApplication(
@@ -464,6 +476,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddSingleton<IProductImagePersistenceVerifier, ProductImagePersistenceVerifier>();
                 builder.Services.AddSingleton<IProductImageDeletionVerifier, ProductImageDeletionVerifier>();
                 builder.Services.AddSingleton<IProductImageReorderVerifier, ProductImageReorderVerifier>();
+                builder.Services.AddSingleton<IProductImageModerationVerifier, ProductImageModerationVerifier>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanJobRepository, SupplierIdentityDocumentScanJobRepository>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanCoordinator, SupplierIdentityDocumentScanCoordinator>();
                 builder.Services.AddHostedService<SupplierIdentityDocumentScanWorker>();
@@ -481,6 +494,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IProductImageContentReader, ProductImageContentReader>();
                 builder.Services.AddScoped<IPublicProductImageRetrievalService, PublicProductImageRetrievalService>();
                 builder.Services.AddScoped<IAdminProductImagePreviewService, AdminProductImagePreviewService>();
+                builder.Services.AddScoped<IAdminProductImageModerationService, AdminProductImageModerationService>();
                 builder.Services.AddScoped<IProductReviewRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductReviewService, ProductReviewService>();
                 builder.Services.AddScoped<IValidator<ProductReviewsQuery>, ProductReviewsQueryValidator>();
@@ -522,6 +536,7 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddScoped<AdminSupplierApprovalService>();
                 builder.Services.AddScoped<IValidator<SupplierApprovalRequest>, SupplierApprovalRequestValidator>();
+                builder.Services.AddScoped<IValidator<AdminProductImageModerationRequest>, AdminProductImageModerationRequestValidator>();
                 builder.Services.AddScoped<AdminProductModerationService>();
                 builder.Services.AddScoped<IValidator<ProductModerationRequest>, ProductModerationRequestValidator>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();

@@ -23,6 +23,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private int _queryCount;
     private TaskCompletionSource<bool>? _nextSupplierStateRead;
     private ReorderLockPause? _nextReorderLockPause;
+    private ModerationAuthorizationPause? _nextModerationAuthorizationPause;
 
     internal int RegistrationFailureCount => Volatile.Read(ref _registrationFailureCount);
     internal int ReviewFailureCount => Volatile.Read(ref _reviewFailureCount);
@@ -57,6 +58,17 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         if (Interlocked.CompareExchange(ref _nextReorderLockPause, pause, null) is not null)
         {
             throw new InvalidOperationException("A Product Image reorder lock pause is already armed.");
+        }
+
+        return pause;
+    }
+
+    internal ModerationAuthorizationPause PauseNextAdminProductImageModerationAuthorizationCheck()
+    {
+        var pause = new ModerationAuthorizationPause();
+        if (Interlocked.CompareExchange(ref _nextModerationAuthorizationPause, pause, null) is not null)
+        {
+            throw new InvalidOperationException("An Admin Product Image moderation authorization pause is already armed.");
         }
 
         return pause;
@@ -172,6 +184,16 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
             await pause.Release.Task.WaitAsync(cancellationToken);
         }
 
+        var moderationPause = Volatile.Read(ref _nextModerationAuthorizationPause);
+        if (moderationPause is not null &&
+            command.CommandText.Contains("AdminProductImageModerationAccountLock", StringComparison.Ordinal) &&
+            ReferenceEquals(Interlocked.CompareExchange(
+                ref _nextModerationAuthorizationPause, null, moderationPause), moderationPause))
+        {
+            moderationPause.Reached.TrySetResult(true);
+            await moderationPause.Release.Task.WaitAsync(cancellationToken);
+        }
+
         if (command.CommandText.Contains("INSERT INTO [SupplierIdentityDocumentAccessAudit]", StringComparison.OrdinalIgnoreCase)
             && Interlocked.CompareExchange(ref _failDocumentAuditBeforeExecution, 0, 1) == 1)
         {
@@ -186,6 +208,14 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     internal sealed class ReorderLockPause(string tag)
     {
         internal string Tag { get; } = tag;
+        internal TaskCompletionSource<bool> Reached { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    internal sealed class ModerationAuthorizationPause
+    {
         internal TaskCompletionSource<bool> Reached { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Release { get; } =
