@@ -40,6 +40,7 @@ using Ecommerce_Backend.Application.Repositories.Interfaces.Cart;
 using Ecommerce_Backend.Application.Repositories.Implementations.Product;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Review;
+using Ecommerce_Backend.Application.Repositories.Implementations.Review;
 using Ecommerce_Backend.Application.Services.Implementations.Review;
 using Ecommerce_Backend.Application.Services.Interfaces.Review;
 using Ecommerce_Backend.Application.DTOs.Review;
@@ -457,6 +458,9 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IProductReviewRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductReviewService, ProductReviewService>();
                 builder.Services.AddScoped<IValidator<ProductReviewsQuery>, ProductReviewsQueryValidator>();
+                builder.Services.AddScoped<IReviewCreationRepository, ReviewCreationRepository>();
+                builder.Services.AddScoped<IReviewCreationService, ReviewCreationService>();
+                builder.Services.AddScoped<IValidator<CreateReviewRequest>, CreateReviewRequestValidator>();
                 builder.Services.AddScoped<IProductImageUploadService, ProductImageUploadService>();
                 builder.Services.AddScoped<IProductImageDeletionService, ProductImageDeletionService>();
                 builder.Services.AddScoped<IProductImageReorderingService, ProductImageReorderingService>();
