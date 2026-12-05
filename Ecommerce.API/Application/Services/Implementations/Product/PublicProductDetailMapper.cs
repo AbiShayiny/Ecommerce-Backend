@@ -40,5 +40,32 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
                         IsCoverImage = image.Id == coverId
                     }).ToArray()
             };
+
+        public static ProductDetailResponse AddPublicImageUrls(ProductDetailResponse product)
+        {
+            ArgumentNullException.ThrowIfNull(product);
+
+            return new ProductDetailResponse
+            {
+                Id = product.Id,
+                Name = product.Name,
+                Description = product.Description,
+                CategoryId = product.CategoryId,
+                Category = product.Category,
+                Price = product.Price,
+                IsInStock = product.IsInStock,
+                WarrantyDurationMonths = product.WarrantyDurationMonths,
+                CreatedAt = product.CreatedAt,
+                Supplier = product.Supplier,
+                Specifications = product.Specifications,
+                Images = product.Images.Select(image => new PublicProductImageResponse
+                {
+                    Id = image.Id,
+                    ImageUrl = ProductImageMapper.GetPublicImageUrl(product.Id, image.Id),
+                    DisplayOrder = image.DisplayOrder,
+                    IsCoverImage = image.IsCoverImage
+                }).ToArray()
+            };
+        }
     }
 }

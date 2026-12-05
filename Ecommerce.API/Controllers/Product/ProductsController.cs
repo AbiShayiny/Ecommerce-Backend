@@ -13,6 +13,7 @@ namespace Ecommerce_Backend.Controllers.Product;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ProductsController(
     IProductService products,
+    IPublicProductImageRetrievalService publicImages,
     IValidator<ProductListQuery> validator,
     ILogger<ProductsController> logger) : ControllerBase
 {
@@ -48,6 +49,65 @@ public sealed class ProductsController(
         {
             logger.LogError(exception, "Failed to read public Product details.");
             return Problem(statusCode: 500, title: "Product details could not be retrieved.");
+        }
+    }
+
+    [HttpGet("{productId:int}/images/{imageId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetImage(
+        int productId,
+        int imageId,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Content-Disposition"] = "inline";
+
+        if (productId <= 0 || imageId <= 0)
+        {
+            return Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "Product and image IDs must be positive.");
+        }
+
+        try
+        {
+            var result = await publicImages.RetrieveAsync(productId, imageId, cancellationToken);
+            return result.Status switch
+            {
+                PublicProductImageRetrievalStatus.Retrieved
+                    when result.Content is not null && result.ContentType is "image/jpeg" or "image/png" =>
+                    File(result.Content, result.ContentType, enableRangeProcessing: false),
+                PublicProductImageRetrievalStatus.NotFound =>
+                    Problem(statusCode: StatusCodes.Status404NotFound, title: "Product image not found."),
+                PublicProductImageRetrievalStatus.DatabaseUnavailable or
+                    PublicProductImageRetrievalStatus.StorageUnavailable =>
+                    Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                        title: "Product image retrieval is temporarily unavailable."),
+                PublicProductImageRetrievalStatus.StoredContentInvalid or
+                    PublicProductImageRetrievalStatus.Failed =>
+                    Problem(statusCode: StatusCodes.Status500InternalServerError,
+                        title: "Product image could not be retrieved."),
+                _ => Problem(statusCode: StatusCodes.Status500InternalServerError,
+                    title: "Product image could not be retrieved.")
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception failure)
+        {
+            logger.LogError(
+                "Unexpected Product image response failure for Product {ProductId} and image {ImageId}. Failure type {FailureType}.",
+                productId,
+                imageId,
+                failure.GetType().Name);
+            return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                title: "Product image could not be retrieved.");
         }
     }
 

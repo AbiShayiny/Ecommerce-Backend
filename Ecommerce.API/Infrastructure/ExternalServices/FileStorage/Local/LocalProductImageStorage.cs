@@ -158,6 +158,36 @@ public sealed class LocalProductImageStorage(
         }
     }
 
+    public Task<Stream> OpenFinalReadAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        ValidateKey(storageKey);
+        cancellationToken.ThrowIfCancellationRequested();
+        var paths = GetPaths();
+        EnsureExistingReadDirectories(paths);
+        var path = GetPath(paths.Images, storageKey);
+        EnsureSafeReadLeaf(paths, path);
+
+        FileStream? stream = null;
+        try
+        {
+            stream = new FileStream(path, new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read | FileShare.Delete,
+                Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
+                BufferSize = BufferSize
+            });
+            EnsureSafeReadLeaf(paths, path);
+            return Task.FromResult<Stream>(stream);
+        }
+        catch
+        {
+            stream?.Dispose();
+            throw;
+        }
+    }
+
     public Task PromoteAsync(string storageKey, CancellationToken cancellationToken)
     {
         ValidateKey(storageKey);
@@ -300,6 +330,79 @@ public sealed class LocalProductImageStorage(
         catch (FileNotFoundException) when (allowMissing)
         {
             // A destination leaf is expected to be absent before no-overwrite promotion.
+        }
+    }
+
+    private static void EnsureExistingReadDirectories(Paths paths)
+    {
+        EnsureSafeReadPath(paths, paths.Root);
+        EnsureReadDirectory(paths.Root);
+        EnsureSafeReadPath(paths, paths.Images);
+        EnsureReadDirectory(paths.Images);
+    }
+
+    private static void EnsureReadDirectory(string path)
+    {
+        FileAttributes attributes;
+        try
+        {
+            attributes = File.GetAttributes(path);
+        }
+        catch (FileNotFoundException)
+        {
+            throw new ProductImageStorageUnavailableException();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            throw new ProductImageStorageUnavailableException();
+        }
+
+        if ((attributes & FileAttributes.Directory) == 0)
+        {
+            throw new ProductImageStorageUnavailableException();
+        }
+
+        if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+        {
+            throw new ProductImageStorageIntegrityException();
+        }
+    }
+
+    private static void EnsureSafeReadPath(Paths paths, string path)
+    {
+        if (!ProductImageStorageOptions.IsWithin(paths.Root, path) &&
+            !ProductImageStorageOptions.IsWithin(paths.Images, path))
+        {
+            throw new ProductImageStorageIntegrityException();
+        }
+
+        for (string? current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
+        {
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new ProductImageStorageIntegrityException();
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // A missing image leaf is handled by the caller as a not-found result.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // The required root and Images directory are checked separately.
+            }
+        }
+    }
+
+    private static void EnsureSafeReadLeaf(Paths paths, string path)
+    {
+        EnsureSafeReadPath(paths, path);
+        var attributes = File.GetAttributes(path);
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+        {
+            throw new ProductImageStorageIntegrityException();
         }
     }
 

@@ -117,6 +117,26 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .SingleOrDefaultAsync(cancellationToken);
         }
 
+        public Task<string?> GetPublicImageStorageKeyAsync(
+            int productId,
+            int imageId,
+            int[] eligibleCategoryIds,
+            CancellationToken cancellationToken)
+        {
+            if (productId <= 0 || imageId <= 0 || eligibleCategoryIds.Length == 0)
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            return PubliclyVisibleProducts(eligibleCategoryIds)
+                .Where(product => product.Id == productId)
+                .SelectMany(product => product.Images)
+                .Where(image => image.Id == imageId && image.ProductId == productId &&
+                    image.ModerationStatus == ProductImageModerationStatus.Approved)
+                .Select(image => image.StorageKey)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
         public Task<ProductEntity?> GetOwnedDetailProductAsync(
             int productId,
             int supplierId,

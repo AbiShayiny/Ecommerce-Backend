@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Ecommerce_Backend.Application.Services.Interfaces.Product;
 using Ecommerce_Backend.Infrastructure.ExternalServices.FileStorage;
 using Ecommerce_Backend.Infrastructure.ExternalServices.FileStorage.Local;
@@ -90,6 +91,204 @@ public sealed class LocalProductImageStorageTests
     }
 
     [Fact]
+    public async Task OpensOnlyFinalImagesForReadAndDoesNotChangeStoredBytes()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            var key = storage.GenerateStorageKey();
+            var expected = new byte[] { 0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4 };
+            await using (var source = new MemoryStream(expected, writable: false))
+            {
+                await storage.StageAsync(key, source, expected.Length, default);
+            }
+
+            await storage.PromoteAsync(key, default);
+            await using (var opened = await storage.OpenFinalReadAsync(key, default))
+            {
+                Assert.True(opened.CanRead);
+                Assert.True(opened.CanSeek);
+                Assert.Equal(expected, await ReadAllAsync(opened));
+            }
+
+            Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(harness.Root, "Images", key)));
+            Assert.True(File.Exists(Path.Combine(harness.Root, "Images", key)));
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task FinalReadRejectsTraversalAbsoluteSeparatorAndExtensionKeys()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            var invalidKeys = new[]
+            {
+                "../outside", "..\\outside", "C:\\outside", "/outside",
+                "a/b", "a\\b", new string('a', 64) + ".png", new string('A', 64)
+            };
+
+            foreach (var key in invalidKeys)
+            {
+                await Assert.ThrowsAsync<ArgumentException>(() => storage.OpenFinalReadAsync(key, default));
+            }
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task FinalReadDoesNotRecreateMissingStorageDirectories()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            var images = Path.Combine(harness.Root, "Images");
+            Directory.Delete(images);
+
+            await Assert.ThrowsAsync<ProductImageStorageUnavailableException>(
+                () => storage.OpenFinalReadAsync(new string('a', 64), default));
+
+            Assert.False(Directory.Exists(images));
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
+    [Fact(Skip = "Windows file symbolic-link creation is privilege-gated; directory reparse points are exercised by the junction test.")]
+    public async Task FinalReadRejectsReparsePointLeafWithoutFollowingItsTarget()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            const string key = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+            var target = Path.Combine(harness.Root, "outside-images-target.bin");
+            var link = Path.Combine(harness.Root, "Images", key);
+            await File.WriteAllTextAsync(target, "synthetic private target");
+            File.CreateSymbolicLink(link, target);
+
+            await Assert.ThrowsAsync<ProductImageStorageIntegrityException>(
+                () => storage.OpenFinalReadAsync(key, CancellationToken.None));
+            Assert.True(File.Exists(link));
+            Assert.Equal("synthetic private target", await File.ReadAllTextAsync(target));
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
+    [WindowsJunctionFact]
+    public async Task FinalReadRejectsReparsePointImagesDirectoryWithoutFollowingJunction()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            var images = Path.Combine(harness.Root, "Images");
+            var target = Path.Combine(harness.Root, "junction-target");
+            Directory.Delete(images);
+            Directory.CreateDirectory(target);
+            const string key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            var targetImage = Path.Combine(target, key);
+            var targetBytes = new byte[] { 0xff, 0xd8, 0xff, 0xe0, 5, 6, 7, 8 };
+            await File.WriteAllBytesAsync(targetImage, targetBytes);
+
+            var creation = await CreateDirectoryJunctionAsync(images, target);
+            Assert.True(creation.ExitCode == 0,
+                $"Directory-junction creation failed (exit {creation.ExitCode}): {creation.Output}");
+
+            try
+            {
+                Assert.True((File.GetAttributes(images) & FileAttributes.ReparsePoint) != 0);
+                await Assert.ThrowsAsync<ProductImageStorageIntegrityException>(
+                    () => storage.OpenFinalReadAsync(key, CancellationToken.None));
+                Assert.Equal(targetBytes, await File.ReadAllBytesAsync(targetImage));
+                Assert.True(Directory.Exists(target));
+            }
+            finally
+            {
+                if (Directory.Exists(images) &&
+                    (File.GetAttributes(images) & FileAttributes.ReparsePoint) != 0)
+                {
+                    Directory.Delete(images, recursive: false);
+                }
+            }
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
+    [WindowsJunctionFact]
+    public async Task FinalDeletionRejectsReparsePointImagesDirectoryWithoutFollowingJunction()
+    {
+        var harness = new StorageHarness();
+        try
+        {
+            var storage = harness.CreateStorage();
+            storage.ValidateConfiguration();
+            var images = Path.Combine(harness.Root, "Images");
+            var target = Path.Combine(harness.Root, "junction-target");
+            Directory.Delete(images);
+            Directory.CreateDirectory(target);
+            const string key = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            var targetImage = Path.Combine(target, key);
+            var targetBytes = "synthetic private target"u8.ToArray();
+            await File.WriteAllBytesAsync(targetImage, targetBytes);
+
+            var creation = await CreateDirectoryJunctionAsync(images, target);
+            Assert.True(creation.ExitCode == 0,
+                $"Directory-junction creation failed (exit {creation.ExitCode}): {creation.Output}");
+
+            try
+            {
+                Assert.True((File.GetAttributes(images) & FileAttributes.ReparsePoint) != 0);
+                await Assert.ThrowsAsync<ProductImageStorageUnavailableException>(
+                    () => storage.DeleteFinalAsync(key, CancellationToken.None));
+                Assert.Equal(targetBytes, await File.ReadAllBytesAsync(targetImage));
+            }
+            finally
+            {
+                if (Directory.Exists(images) &&
+                    (File.GetAttributes(images) & FileAttributes.ReparsePoint) != 0)
+                {
+                    Directory.Delete(images, recursive: false);
+                }
+            }
+        }
+        finally
+        {
+            harness.Dispose();
+        }
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Stream stream)
+    {
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        return buffer.ToArray();
+    }
+
+    [Fact]
     public async Task RejectsInvalidKeysAndFailsClosedWhenRootIsUnconfigured()
     {
         var harness = new StorageHarness(productRoot: string.Empty);
@@ -128,7 +327,7 @@ public sealed class LocalProductImageStorageTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "Windows file symbolic-link creation is privilege-gated; directory reparse points are exercised by the junction test.")]
     public async Task FinalDeletionRejectsReparsePointLeaves()
     {
         var harness = new StorageHarness();
@@ -140,15 +339,7 @@ public sealed class LocalProductImageStorageTests
             var target = Path.Combine(harness.Root, "outside-images-target.txt");
             var link = Path.Combine(harness.Root, "Images", key);
             await File.WriteAllTextAsync(target, "preserve this file");
-            try
-            {
-                File.CreateSymbolicLink(link, target);
-            }
-            catch (Exception failure) when (failure is UnauthorizedAccessException or PlatformNotSupportedException or IOException)
-            {
-                // Symlink creation is permission-gated on some Windows hosts; the production guard remains active.
-                return;
-            }
+            File.CreateSymbolicLink(link, target);
 
             await Assert.ThrowsAsync<ProductImageStorageUnavailableException>(
                 () => storage.DeleteFinalAsync(key, CancellationToken.None));
@@ -159,6 +350,32 @@ public sealed class LocalProductImageStorageTests
         {
             harness.Dispose();
         }
+    }
+
+    private static async Task<(int ExitCode, string Output)> CreateDirectoryJunctionAsync(string junction, string target)
+    {
+        var arguments = $"/d /c mklink /J \"{junction}\" \"{target}\"";
+        using var process = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
+                Arguments = arguments,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+        };
+        if (!process.Start())
+        {
+            return (-1, "The Windows command processor could not be started.");
+        }
+
+        var standardOutput = process.StandardOutput.ReadToEndAsync();
+        var standardError = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return (process.ExitCode, $"{await standardOutput}{await standardError}".Trim());
     }
 
     private sealed class StorageHarness : IDisposable
@@ -212,5 +429,16 @@ public sealed class LocalProductImageStorageTests
         public string EnvironmentName { get; set; } = "Testing";
         public string ContentRootPath { get; set; } = string.Empty;
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+}
+
+public sealed class WindowsJunctionFactAttribute : FactAttribute
+{
+    public WindowsJunctionFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip = "This reparse-point test creates a Windows directory junction.";
+        }
     }
 }
