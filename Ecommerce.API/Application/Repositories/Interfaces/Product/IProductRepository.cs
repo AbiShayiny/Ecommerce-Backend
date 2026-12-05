@@ -42,6 +42,15 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             CancellationToken cancellationToken);
 
         /// <summary>
+        /// Returns the database-owned key for an image attached to the specified Product,
+        /// without applying public catalogue or image moderation visibility rules.
+        /// </summary>
+        Task<string?> GetAdminImageStorageKeyAsync(
+            int productId,
+            int imageId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
         /// Returns a read-only, untracked Product aggregate with complete Specifications and Images
         /// across all image moderation states. The database query must match the Product ID and the
         /// Supplier ID from verified authentication, regardless of Product lifecycle or moderation.

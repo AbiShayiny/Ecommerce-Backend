@@ -66,10 +66,14 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
             Assert.False(await db.Set<ProductImage>().AnyAsync(image => image.Id == deleted.PendingImageId));
         }
         var before = await ReadStateAsync(productIds);
+        // Model an absent file inside an otherwise configured private storage layout.
+        // A missing Images directory is a storage outage (503), not a missing leaf (404).
+        Directory.CreateDirectory(Path.Combine(fixture.ProductImageStorageRoot, "Images"));
         var storageBefore = GetProductImageStorageFileSnapshot();
         fixture.ProductImageMalwareScanner.Reset(ProductImageMalwareVerdict.Unavailable);
 
-        using var response = await GetPendingAsync(fixture.AdminAccessToken);
+        using var response = await GetPendingAsync(
+            fixture.AdminAccessToken, host: "untrusted.example");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
@@ -86,6 +90,8 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
         Assert.DoesNotContain("OwnerNicNumber", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("OwnerResidentialAddress", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("imageUrl", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("untrusted.example", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(fixture.AdminAccessToken, json, StringComparison.Ordinal);
         foreach (var storageKey in new[]
                  {
                      published.PendingStorageKey,
@@ -113,6 +119,7 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
             Assert.False(item.IsPrimary);
             Assert.DoesNotContain("storage", item.GetType().GetProperties().Select(property => property.Name),
                 StringComparer.OrdinalIgnoreCase);
+            Assert.Equal($"/api/admin/products/{item.ProductId}/images/{item.ImageId}", item.PreviewUrl);
         });
 
         var publishedItem = Assert.Single(result.Items, item => item.ProductId == published.ProductId);
@@ -142,6 +149,12 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
         Assert.Equal("Pending", inactiveCategoryItem.SupplierApprovalStatus);
         Assert.False(inactiveCategoryItem.SupplierAccountActive);
         Assert.False(inactiveCategoryItem.CategoryActive);
+
+        using (var preview = await GetAdminPreviewAsync(
+                   published.ProductId, published.PendingImageId, fixture.AdminAccessToken))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, preview.StatusCode);
+        }
 
         using var publicPendingImage = await fixture.Client.GetAsync(
             $"/api/products/{published.ProductId}/images/{published.PendingImageId}");
@@ -391,7 +404,11 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
     {
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var pendingStorageKey = $"private-pending-key-{Guid.NewGuid():N}";
+        // Use a valid database-owned key but intentionally do not create the file: the queue
+        // remains database-only and previewing this row must produce the generic missing-file 404.
+        var pendingStorageKey = fixture.Services
+            .GetRequiredService<IProductImageStorage>()
+            .GenerateStorageKey();
         var productName = $"Synthetic image test product {Guid.NewGuid():N}";
         var product = new ProductEntity
         {
@@ -533,10 +550,32 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-    private async Task<HttpResponseMessage> GetPendingAsync(string? token, string query = "")
+    private async Task<HttpResponseMessage> GetPendingAsync(
+        string? token,
+        string query = "",
+        string? host = null)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Get, "/api/admin/products/images/pending" + query);
+        if (token is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+        if (host is not null)
+        {
+            request.Headers.Host = host;
+        }
+
+        return await fixture.Client.SendAsync(request);
+    }
+
+    private async Task<HttpResponseMessage> GetAdminPreviewAsync(
+        int productId,
+        int imageId,
+        string? token)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get, $"/api/admin/products/{productId}/images/{imageId}");
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

@@ -22,4 +22,7 @@ public sealed record AdminPendingProductImageResponse(
     string ProductModerationStatus,
     string SupplierApprovalStatus,
     bool SupplierAccountActive,
-    bool CategoryActive);
+    bool CategoryActive)
+{
+    public string PreviewUrl => $"/api/admin/products/{ProductId}/images/{ImageId}";
+}

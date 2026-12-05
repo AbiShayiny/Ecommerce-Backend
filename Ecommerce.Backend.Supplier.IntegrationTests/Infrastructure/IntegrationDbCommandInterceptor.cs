@@ -13,6 +13,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private int _failPasswordResetSessionRevocation;
     private int _failAfterProductImageInsert;
     private int _failPendingProductImageQuery;
+    private int _failAdminProductImagePreviewKeyQuery;
     private int _registrationFailureCount;
     private int _reviewFailureCount;
     private int _documentAuditFailureCount;
@@ -127,6 +128,15 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         }
     }
 
+    internal void FailNextAdminProductImagePreviewKeyQuery(bool temporaryDatabaseFailure)
+    {
+        var failureKind = temporaryDatabaseFailure ? 1 : 2;
+        if (Interlocked.CompareExchange(ref _failAdminProductImagePreviewKeyQuery, failureKind, 0) != 0)
+        {
+            throw new InvalidOperationException("An Admin Product Image preview-key query failure is already armed.");
+        }
+    }
+
     public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
         DbCommand command,
         CommandEventData eventData,
@@ -153,6 +163,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     {
         ObserveSupplierStateRead(command);
         ThrowIfAdminPendingProductImageQueryFailure(command);
+        ThrowIfAdminProductImagePreviewKeyQueryFailure(command);
         var pause = Volatile.Read(ref _nextReorderLockPause);
         if (pause is not null && command.CommandText.Contains(pause.Tag, StringComparison.Ordinal) &&
             ReferenceEquals(Interlocked.CompareExchange(ref _nextReorderLockPause, null, pause), pause))
@@ -189,6 +200,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     {
         ObserveSupplierStateRead(command);
         ThrowIfAdminPendingProductImageQueryFailure(command);
+        ThrowIfAdminProductImagePreviewKeyQueryFailure(command);
         return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
     }
 
@@ -298,6 +310,26 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         if (failureKind == 1)
         {
             throw new TimeoutException("Synthetic temporary database failure for the Admin pending image query.");
+        }
+
+        if (failureKind == 2)
+        {
+            throw new InjectedIntegrationDatabaseFailureException(
+                "Synthetic private SQL details must not be returned to the client.");
+        }
+    }
+
+    private void ThrowIfAdminProductImagePreviewKeyQueryFailure(DbCommand command)
+    {
+        if (!command.CommandText.Contains("AdminProductImagePreviewKey", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var failureKind = Interlocked.Exchange(ref _failAdminProductImagePreviewKeyQuery, 0);
+        if (failureKind == 1)
+        {
+            throw new TimeoutException("Synthetic temporary database failure for the Admin Product Image preview key.");
         }
 
         if (failureKind == 2)
