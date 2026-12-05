@@ -79,7 +79,9 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(68, routes.Length);
+        Assert.Equal(69, routes.Length);
+        Assert.Single(routes, route => string.Equals(route.Method, "PUT", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/reviews/{reviewId:long}", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/orders/{orderId:guid}/review", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
