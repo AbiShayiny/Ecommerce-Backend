@@ -398,6 +398,12 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<ISupplierIdentityDocumentStorage, LocalSupplierIdentityDocumentStorage>();
                 builder.Services.AddScoped<ISupplierRegistrationOperationLock, LocalSupplierRegistrationOperationLock>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentContentValidator, SupplierIdentityDocumentContentValidator>();
+                // Product Image storage is optional at application startup. The upload path validates
+                // its private root and fails closed if deployment has not configured it.
+                builder.Services.AddOptions<ProductImageStorageOptions>()
+                    .Bind(builder.Configuration.GetSection(ProductImageStorageOptions.SectionName));
+                builder.Services.AddScoped<IProductImageStorage, LocalProductImageStorage>();
+                builder.Services.AddSingleton<IProductImageContentValidator, ProductImageContentValidator>();
                 builder.Services.AddOptions<ClamAvScannerOptions>()
                     .Bind(builder.Configuration.GetSection(ClamAvScannerOptions.SectionName))
                     .Validate(ClamAvScannerOptions.IsValid,
@@ -425,6 +431,8 @@ namespace Ecommerce_Backend
                 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
                 builder.Services.AddSingleton<IPasswordResetRequestThrottle, PasswordResetRequestThrottle>();
                 builder.Services.AddSingleton<ISupplierDocumentMalwareScanner, ClamAvSupplierDocumentMalwareScanner>();
+                builder.Services.AddSingleton<IProductImageMalwareScanner, ProductImageMalwareScannerAdapter>();
+                builder.Services.AddSingleton<IProductImagePersistenceVerifier, ProductImagePersistenceVerifier>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanJobRepository, SupplierIdentityDocumentScanJobRepository>();
                 builder.Services.AddScoped<ISupplierIdentityDocumentScanCoordinator, SupplierIdentityDocumentScanCoordinator>();
                 builder.Services.AddHostedService<SupplierIdentityDocumentScanWorker>();
@@ -439,8 +447,10 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<AddCartItemRequest>, AddCartItemRequestValidator>();
                 builder.Services.AddScoped<IProductRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductService, ProductService>();
+                builder.Services.AddScoped<IProductImageUploadService, ProductImageUploadService>();
                 builder.Services.AddScoped<IValidator<CreateProductRequest>, CreateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<UpdateProductRequest>, UpdateProductRequestValidator>();
+                builder.Services.AddScoped<IValidator<UploadProductImageRequest>, UploadProductImageRequestValidator>();
                 builder.Services.AddScoped<IValidator<SupplierProductListQuery>, SupplierProductListQueryValidator>();
                 builder.Services.AddScoped<IValidator<ProductListQuery>, ProductListQueryValidator>();
                 builder.Services.AddScoped<IProductCheckoutInventory, ProductRepository>();
