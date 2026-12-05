@@ -21,7 +21,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeSixtySixDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeSeventyOneDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -79,7 +79,15 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(67, routes.Length);
+        Assert.Equal(71, routes.Length);
+        Assert.Single(routes, route => string.Equals(route.Method, "DELETE", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/reviews/{reviewId:long}", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "PUT", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/reviews/{reviewId:long}", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/orders/{orderId:guid}/review", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/products/{productId:int}/reviews", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/products/{productId:int}/images", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "DELETE", StringComparison.OrdinalIgnoreCase)

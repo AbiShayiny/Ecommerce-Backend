@@ -3,6 +3,7 @@ using Ecommerce_Backend.Domain.Entities.Buyer;
 using Ecommerce_Backend.Domain.Entities.Cart;
 using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Domain.Entities.Product;
+using Ecommerce_Backend.Domain.Entities.Review;
 using Ecommerce_Backend.Domain.Entities.Supplier;
 using Ecommerce_Backend.Infrastructure.Configurations.Buyer;
 using Ecommerce_Backend.Infrastructure.Configurations.Cart;
@@ -41,6 +42,7 @@ public sealed class ApplicationDbContext
     public DbSet<ProductModerationAudit> ProductModerationAudits => Set<ProductModerationAudit>();
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
     public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
+    public DbSet<Review> Reviews => Set<Review>();
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<NotificationEntity> Notifications => Set<NotificationEntity>();
