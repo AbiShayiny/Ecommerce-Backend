@@ -1,5 +1,7 @@
 using Ecommerce_Backend.Application.DTOs.Product;
+using Ecommerce_Backend.Application.DTOs.Review;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Review;
 using Ecommerce_Backend.Application.Services.Implementations.Product;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Product;
@@ -12,7 +14,8 @@ using CategoryEntity = Ecommerce_Backend.Domain.Entities.Category.Category;
 
 namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
 {
-    public sealed class ProductRepository : IProductRepository, IProductCheckoutInventory, IProductModerationRepository
+    public sealed class ProductRepository : IProductRepository, IProductCheckoutInventory, IProductModerationRepository,
+        IProductReviewRepository
     {
         private readonly ApplicationDbContext _dbContext;
 
@@ -115,6 +118,43 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                     _dbContext.Set<CategoryEntity>())
                 .AsSingleQuery()
                 .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        public async Task<ProductReviewsResponse?> GetPublicReviewsAsync(
+            int productId, ProductReviewsQuery query, int[] eligibleCategoryIds, CancellationToken cancellationToken)
+        {
+            if (eligibleCategoryIds.Length == 0)
+            {
+                return null;
+            }
+
+            var offset = ((long)query.Page - 1) * query.PageSize;
+            var skip = (int)Math.Min(offset, int.MaxValue);
+            // SQL Server's ROW_NUMBER pagination adds Skip and Take as integers.
+            var take = Math.Min(query.PageSize, int.MaxValue - skip);
+            var reviews = _dbContext.Reviews.AsNoTracking();
+            var result = await PubliclyVisibleProducts(eligibleCategoryIds)
+                .Where(product => product.Id == productId)
+                .Select(product => new
+                {
+                    Count = reviews.Count(review => review.ProductId == product.Id),
+                    Average = reviews.Where(review => review.ProductId == product.Id)
+                        .Average(review => (double?)review.Rating),
+                    Items = reviews.Where(review => review.ProductId == product.Id)
+                        .OrderByDescending(review => review.CreatedAtUtc)
+                        .ThenByDescending(review => review.Id)
+                        .Skip(skip)
+                        .Take(take)
+                        .Select(review => new ProductReviewResponse(
+                            review.Id, review.Rating, review.Comment, review.CreatedAtUtc, "Anonymous"))
+                        .ToList()
+                })
+                .AsSingleQuery()
+                .SingleOrDefaultAsync(cancellationToken);
+
+            return result is null ? null : new ProductReviewsResponse(
+                result.Items, query.Page, query.PageSize, result.Count,
+                (int)(((long)result.Count + query.PageSize - 1) / query.PageSize), result.Average);
         }
 
         public Task<ProductEntity?> GetOwnedDetailProductAsync(
