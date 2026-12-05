@@ -121,8 +121,9 @@ public sealed class PasswordResetIntegrationTests(SupplierIntegrationFixture fix
         Assert.Equal(HttpStatusCode.TooManyRequests, rateLimited.StatusCode);
         var routes = GetApiRoutes();
         Assert.Equal(routes.Length, routes.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(65, routes.Length);
+        Assert.Equal(66, routes.Length);
         Assert.Contains("DELETE API/SUPPLIER/PRODUCTS/{PRODUCTID:INT}/IMAGES/{IMAGEID:INT}", routes);
+        Assert.Contains("PUT API/SUPPLIER/PRODUCTS/{PRODUCTID:INT}/IMAGES/ORDER", routes);
         Assert.Single(routes, route => route == "POST API/AUTH/PASSWORD-RESET");
         Assert.Single(routes, route => route == "POST API/AUTH/PASSWORD-RESET/CONFIRM");
         Assert.Single(routes, route => route == "GET API/ADMIN/PROFILE");

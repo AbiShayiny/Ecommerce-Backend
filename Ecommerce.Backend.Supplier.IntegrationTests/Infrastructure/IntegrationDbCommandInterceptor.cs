@@ -20,6 +20,7 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
     private int _productImageFailureCount;
     private int _queryCount;
     private TaskCompletionSource<bool>? _nextSupplierStateRead;
+    private ReorderLockPause? _nextReorderLockPause;
 
     internal int RegistrationFailureCount => Volatile.Read(ref _registrationFailureCount);
     internal int ReviewFailureCount => Volatile.Read(ref _reviewFailureCount);
@@ -40,6 +41,23 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         }
 
         return observation;
+    }
+
+    internal ReorderLockPause PauseNextProductImageReorderLock(string tag)
+    {
+        if (tag is not ("ProductImageReorderAccountLock" or "ProductImageReorderSupplierLock" or
+            "ProductImageReorderProductLock"))
+        {
+            throw new ArgumentException("Unsupported Product Image reorder lock tag.", nameof(tag));
+        }
+
+        var pause = new ReorderLockPause(tag);
+        if (Interlocked.CompareExchange(ref _nextReorderLockPause, pause, null) is not null)
+        {
+            throw new InvalidOperationException("A Product Image reorder lock pause is already armed.");
+        }
+
+        return pause;
     }
 
     internal void FailAfterUserInsertFor(string email)
@@ -117,13 +135,21 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
         return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
     }
 
-    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command,
         CommandEventData eventData,
         InterceptionResult<DbDataReader> result,
         CancellationToken cancellationToken = default)
     {
         ObserveSupplierStateRead(command);
+        var pause = Volatile.Read(ref _nextReorderLockPause);
+        if (pause is not null && command.CommandText.Contains(pause.Tag, StringComparison.Ordinal) &&
+            ReferenceEquals(Interlocked.CompareExchange(ref _nextReorderLockPause, null, pause), pause))
+        {
+            pause.Reached.TrySetResult(true);
+            await pause.Release.Task.WaitAsync(cancellationToken);
+        }
+
         if (command.CommandText.Contains("INSERT INTO [SupplierIdentityDocumentAccessAudit]", StringComparison.OrdinalIgnoreCase)
             && Interlocked.CompareExchange(ref _failDocumentAuditBeforeExecution, 0, 1) == 1)
         {
@@ -132,7 +158,16 @@ internal sealed class IntegrationDbCommandInterceptor : DbCommandInterceptor
                 "Injected failure before SQL Server executed the Supplier document access audit insert.");
         }
 
-        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    internal sealed class ReorderLockPause(string tag)
+    {
+        internal string Tag { get; } = tag;
+        internal TaskCompletionSource<bool> Reached { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(

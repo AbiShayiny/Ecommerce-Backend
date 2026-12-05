@@ -1,7 +1,11 @@
+using System.Text.Json.Serialization;
+
 namespace Ecommerce_Backend.Application.DTOs.Product
 {
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed class ReorderProductImagesRequest
     {
-        public IReadOnlyList<int> ImageIds { get; init; } = Array.Empty<int>();
+        [JsonRequired]
+        public IReadOnlyList<int>? ImageIds { get; init; }
     }
 }
