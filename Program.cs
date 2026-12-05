@@ -178,10 +178,17 @@ namespace Ecommerce_Backend
 
             app.Use(async (context, next) =>
             {
-                if (context.Request.Path.Equals(
-                    "/api/admin/products/images/pending", StringComparison.OrdinalIgnoreCase))
+                var isAdminPendingImageList = context.Request.Path.Equals(
+                    "/api/admin/products/images/pending", StringComparison.OrdinalIgnoreCase);
+                var isAdminImagePreview = IsAdminProductImagePreviewPath(context.Request.Path);
+                if (isAdminPendingImageList || isAdminImagePreview)
                 {
                     context.Response.Headers.CacheControl = "no-store";
+                }
+
+                if (isAdminImagePreview)
+                {
+                    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 }
 
                 if (!context.Request.IsHttps && HttpMethods.IsPost(context.Request.Method) &&
@@ -213,6 +220,16 @@ namespace Ecommerce_Backend
                 ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
 
             return string.Equals(environment, Environments.Development, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAdminProductImagePreviewPath(PathString path)
+        {
+            var segments = path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            return segments is { Length: 6 } &&
+                string.Equals(segments[0], "api", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[1], "admin", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[2], "products", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[4], "images", StringComparison.OrdinalIgnoreCase);
         }
 
         private static WebApplication BuildApplication(
@@ -461,7 +478,9 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<AddCartItemRequest>, AddCartItemRequestValidator>();
                 builder.Services.AddScoped<IProductRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductService, ProductService>();
+                builder.Services.AddScoped<IProductImageContentReader, ProductImageContentReader>();
                 builder.Services.AddScoped<IPublicProductImageRetrievalService, PublicProductImageRetrievalService>();
+                builder.Services.AddScoped<IAdminProductImagePreviewService, AdminProductImagePreviewService>();
                 builder.Services.AddScoped<IProductReviewRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductReviewService, ProductReviewService>();
                 builder.Services.AddScoped<IValidator<ProductReviewsQuery>, ProductReviewsQueryValidator>();

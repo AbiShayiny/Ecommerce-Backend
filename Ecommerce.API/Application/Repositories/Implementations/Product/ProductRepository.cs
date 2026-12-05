@@ -140,6 +140,26 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .SingleOrDefaultAsync(cancellationToken);
         }
 
+        public Task<string?> GetAdminImageStorageKeyAsync(
+            int productId,
+            int imageId,
+            CancellationToken cancellationToken)
+        {
+            if (productId <= 0 || imageId <= 0)
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            return _dbContext.Set<ProductEntity>()
+                .AsNoTracking()
+                .TagWith("AdminProductImagePreviewKey")
+                .Where(product => product.Id == productId)
+                .SelectMany(product => product.Images)
+                .Where(image => image.Id == imageId && image.ProductId == productId)
+                .Select(image => image.StorageKey)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
         public async Task<ProductReviewsResponse?> GetPublicReviewsAsync(
             int productId, ProductReviewsQuery query, int[] eligibleCategoryIds, CancellationToken cancellationToken)
         {
