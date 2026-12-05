@@ -47,7 +47,8 @@ internal sealed class IntegrationProductImageVerificationInterceptor : DbCommand
     {
         if (!command.CommandText.Contains("ProductImagePersistenceVerification", StringComparison.Ordinal) &&
             !command.CommandText.Contains("ProductImageDeletionVerification", StringComparison.Ordinal) &&
-            !command.CommandText.Contains("ProductImageReorderVerification", StringComparison.Ordinal))
+            !command.CommandText.Contains("ProductImageReorderVerification", StringComparison.Ordinal) &&
+            !command.CommandText.Contains("ProductImageModerationVerification", StringComparison.Ordinal))
         {
             return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }

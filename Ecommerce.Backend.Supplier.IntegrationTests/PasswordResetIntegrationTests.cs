@@ -121,7 +121,7 @@ public sealed class PasswordResetIntegrationTests(SupplierIntegrationFixture fix
         Assert.Equal(HttpStatusCode.TooManyRequests, rateLimited.StatusCode);
         var routes = GetApiRoutes();
         Assert.Equal(routes.Length, routes.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(73, routes.Length);
+        Assert.Equal(74, routes.Length);
         Assert.Contains("DELETE API/SUPPLIER/PRODUCTS/{PRODUCTID:INT}/IMAGES/{IMAGEID:INT}", routes);
         Assert.Contains("PUT API/SUPPLIER/PRODUCTS/{PRODUCTID:INT}/IMAGES/ORDER", routes);
         Assert.Contains("GET API/PRODUCTS/{PRODUCTID:INT}/IMAGES/{IMAGEID:INT}", routes);
@@ -135,6 +135,7 @@ public sealed class PasswordResetIntegrationTests(SupplierIntegrationFixture fix
         Assert.Single(routes, route => route == "PUT API/ADMIN/PROFILE");
         Assert.Single(routes, route => route == "GET API/ADMIN/PRODUCTS/IMAGES/PENDING");
         Assert.Single(routes, route => route == "GET API/ADMIN/PRODUCTS/{PRODUCTID:INT}/IMAGES/{IMAGEID:INT}");
+        Assert.Single(routes, route => route == "PUT API/ADMIN/PRODUCTS/{PRODUCTID:INT}/IMAGES/{IMAGEID:INT}/MODERATION-STATUS");
     }
 
     private async Task<TestHttpResponse> RequestAsync(string email) =>

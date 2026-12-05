@@ -4,6 +4,8 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 {
     public sealed class ProductImage
     {
+        public const int MaximumRejectionReasonLength = 1000;
+
         public ProductImage(string storageKey)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(storageKey);
@@ -32,7 +34,7 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 
         internal void Approve()
         {
-            if (ModerationStatus == ProductImageModerationStatus.Pending)
+            if (ModerationStatus is ProductImageModerationStatus.Pending or ProductImageModerationStatus.Rejected)
             {
                 ModerationStatus = ProductImageModerationStatus.Approved;
             }

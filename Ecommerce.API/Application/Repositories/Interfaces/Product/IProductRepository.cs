@@ -166,6 +166,14 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             CancellationToken cancellationToken);
 
         /// <summary>
+        /// Locks a Product row for an Admin Product Image moderation transaction, then loads its
+        /// complete image collection. Account, role, and session locks must be acquired first.
+        /// </summary>
+        Task<ProductEntity?> LockProductForImageModerationAsync(
+            int productId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
         /// Queries by Product ID and returns a tracked Product entity, or null if missing.
         /// Includes Draft, Published, and Deactivated products in either Active or Suspended
         /// moderation states so suspended Products can be reinstated. Leaves Images and

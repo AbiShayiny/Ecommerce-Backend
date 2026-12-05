@@ -296,6 +296,23 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
             return product;
         }
 
+        public async Task<ProductEntity?> LockProductForImageModerationAsync(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            var product = await ProductsWithUpdateLock(productId)
+                .TagWith("ProductImageModerationProductLock")
+                .AsTracking()
+                .SingleOrDefaultAsync(candidate => candidate.Id == productId, cancellationToken);
+            if (product is null)
+            {
+                return null;
+            }
+
+            await _dbContext.Entry(product).Collection(candidate => candidate.Images).LoadAsync(cancellationToken);
+            return product;
+        }
+
         public Task<ProductEntity?> GetProductForImageModerationAsync(
             int productId,
             CancellationToken cancellationToken)
