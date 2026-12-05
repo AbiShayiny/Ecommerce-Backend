@@ -175,9 +175,14 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 
         public bool TryReorderImages(IReadOnlyList<int>? imageIds)
         {
-            if (imageIds is null || imageIds.Count is < 1 or > 5 || imageIds.Count != Images.Count)
+            if (imageIds is null || imageIds.Count > MaximumImageCount || imageIds.Count != Images.Count)
             {
                 return false;
+            }
+
+            if (imageIds.Count == 0)
+            {
+                return true;
             }
 
             var imagesById = new Dictionary<int, ProductImage>();

@@ -46,7 +46,8 @@ internal sealed class IntegrationProductImageVerificationInterceptor : DbCommand
         CancellationToken cancellationToken = default)
     {
         if (!command.CommandText.Contains("ProductImagePersistenceVerification", StringComparison.Ordinal) &&
-            !command.CommandText.Contains("ProductImageDeletionVerification", StringComparison.Ordinal))
+            !command.CommandText.Contains("ProductImageDeletionVerification", StringComparison.Ordinal) &&
+            !command.CommandText.Contains("ProductImageReorderVerification", StringComparison.Ordinal))
         {
             return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
