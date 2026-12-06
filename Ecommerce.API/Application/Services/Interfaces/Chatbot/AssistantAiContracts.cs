@@ -49,6 +49,14 @@ public sealed class AssistantAiProviderTimeoutException : Exception
     }
 }
 
+public sealed class AssistantAiProviderThrottledException : Exception
+{
+    public AssistantAiProviderThrottledException()
+        : base("The Assistant AI provider is throttling requests.")
+    {
+    }
+}
+
 public sealed class AssistantAiProviderResponseException : Exception
 {
     public AssistantAiProviderResponseException()
