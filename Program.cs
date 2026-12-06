@@ -26,6 +26,8 @@ using Ecommerce_Backend.Application.Services.Implementations.Product;
 using System.Threading.RateLimiting;
 using Ecommerce_Backend.Application.Repositories.Implementations.Buyer;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Buyer;
+using Ecommerce_Backend.Application.Repositories.Implementations.Chatbot;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Chatbot;
 using Ecommerce_Backend.Application.Repositories.Implementations.Supplier;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Repositories.Implementations.Category;
@@ -57,16 +59,19 @@ using FluentValidation;
 using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Implementations.Buyer;
+using Ecommerce_Backend.Application.Services.Implementations.Chatbot;
 using Ecommerce_Backend.Application.Services.Implementations.Notification;
 using Ecommerce_Backend.Application.Services.Implementations.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Admin;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
+using Ecommerce_Backend.Application.Services.Interfaces.Chatbot;
 using Ecommerce_Backend.Application.Services.Interfaces.Notification;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
+using Ecommerce_Backend.Controllers.Chatbot;
 using Ecommerce_Backend.Controllers.Supplier;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Enums.Supplier;
@@ -182,7 +187,15 @@ namespace Ecommerce_Backend
                     "/api/admin/products/images/pending", StringComparison.OrdinalIgnoreCase);
                 var isAdminImagePreview = IsAdminProductImagePreviewPath(context.Request.Path);
                 var isAdminImageModeration = IsAdminProductImageModerationPath(context.Request.Path);
+                var isAssistantConversationCreate = HttpMethods.IsPost(context.Request.Method) &&
+                    string.Equals(context.Request.Path.Value?.TrimEnd('/'),
+                        "/api/assistant/conversations", StringComparison.OrdinalIgnoreCase);
                 if (isAdminPendingImageList || isAdminImagePreview || isAdminImageModeration)
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                }
+
+                if (isAssistantConversationCreate)
                 {
                     context.Response.Headers.CacheControl = "no-store";
                 }
@@ -206,8 +219,8 @@ namespace Ecommerce_Backend
             app.UseHttpsRedirection();
             app.UseRouting();
             app.UseCors();
-            app.UseRateLimiter();
             app.UseAuthentication();
+            app.UseRateLimiter();
             app.UseAuthorization();
 
             app.MapControllers();
@@ -398,6 +411,8 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
                 builder.Services.AddScoped<IBuyerRegistrationService, BuyerRegistrationService>();
                 builder.Services.AddScoped<IBuyerProfileService, BuyerProfileService>();
+                builder.Services.AddScoped<IAssistantConversationRepository, AssistantConversationRepository>();
+                builder.Services.AddScoped<IAssistantConversationService, AssistantConversationService>();
 
                 builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
                 builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
@@ -569,6 +584,8 @@ namespace Ecommerce_Backend
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
                     options.AddPolicy(SupplierRegistrationController.RegistrationRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 5));
+                    options.AddPolicy(AssistantConversationsController.CreateRateLimitPolicy,
+                        context => CreateBuyerRateLimitPartition(context, permitLimit: 5));
                 });
             }
 
@@ -1084,6 +1101,26 @@ JwtPayload CreatePayload() => new()
             return RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey: remoteIp?.ToString() ?? "unknown",
                 factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+        }
+
+        private static RateLimitPartition<string> CreateBuyerRateLimitPartition(
+            HttpContext context, int permitLimit)
+        {
+            var claims = context.User.FindAll(JwtOptions.SubjectClaimType).Take(2).ToArray();
+            var partitionKey = claims.Length == 1 && claims[0].Type == JwtOptions.SubjectClaimType &&
+                Guid.TryParseExact(claims[0].Value, "D", out var buyerId) && buyerId != Guid.Empty
+                ? $"buyer:{buyerId:D}"
+                : "unauthenticated";
+
+            return RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey,
+                _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = permitLimit,
                     Window = TimeSpan.FromMinutes(1),
