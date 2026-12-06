@@ -8,6 +8,7 @@ using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.DTOs.Supplier;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Application.Services.Interfaces.Chatbot;
 using Ecommerce_Backend.Application.Services.Interfaces.Email;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Services.Interfaces.Product;
@@ -80,6 +81,9 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     public string AdminPassword { get; } = "AdminIntegrationPassword-LocalDB-2026!";
     public FakePasswordResetEmailSender PasswordResetEmailSender => _passwordResetEmailSender;
     public RecordingProductImageMalwareScanner ProductImageMalwareScanner => _productImageMalwareScanner;
+    public IntegrationAssistantAiProvider AssistantAiProvider =>
+        _factory?.Services.GetRequiredService<IntegrationAssistantAiProvider>() ??
+        throw new InvalidOperationException("Fixture is not initialized.");
     public string AdminAccessToken { get; private set; } = string.Empty;
     public HttpClient Client => _client ?? throw new InvalidOperationException("Fixture is not initialized.");
     public IServiceProvider Services => _factory?.Services ?? throw new InvalidOperationException("Fixture is not initialized.");
@@ -1018,6 +1022,10 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 services.AddSingleton<IProductImageMalwareScanner>(productImageMalwareScanner);
                 services.RemoveAll<IEmailSender>();
                 services.AddSingleton<IEmailSender>(passwordResetEmailSender);
+                services.RemoveAll<IAssistantAiProvider>();
+                services.AddSingleton<IntegrationAssistantAiProvider>();
+                services.AddSingleton<IAssistantAiProvider>(provider =>
+                    provider.GetRequiredService<IntegrationAssistantAiProvider>());
                 services.RemoveAll<ApplicationDbContext>();
                 services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();

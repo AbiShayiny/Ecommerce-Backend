@@ -24,6 +24,7 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
 {
     private const string Route = "/api/assistant/conversations";
     private const string Api15Migration = "20261205172414_AddAssistantConversations";
+    private const string Api16Migration = "20261206102442_AddAssistantMessages";
     private const string PreviousMigration = "20261205063934_AddProductReviews";
 
     [Fact]
@@ -64,7 +65,8 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
 
         var messageTable = await db.Database.SqlQueryRaw<int?>(
             "SELECT OBJECT_ID(N'dbo.AssistantMessages') AS [Value]").SingleAsync();
-        Assert.Null(messageTable);
+        Assert.NotNull(messageTable);
+        Assert.Equal(0, await db.AssistantMessages.CountAsync(message => message.ConversationId == conversationId));
     }
 
     [Theory]
@@ -219,7 +221,9 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
         var connection = new SqlConnectionStringBuilder(db.Database.GetDbConnection().ConnectionString);
         Assert.StartsWith("EcommerceSupplierIntegration_", connection.InitialCatalog, StringComparison.Ordinal);
         Assert.Equal(fixture.DatabaseName, connection.InitialCatalog);
-        Assert.Equal(Api15Migration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        var appliedMigrations = await db.Database.GetAppliedMigrationsAsync();
+        Assert.Contains(Api15Migration, appliedMigrations);
+        Assert.Equal(Api16Migration, appliedMigrations.Last());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
 
@@ -229,7 +233,11 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
             WHERE [TABLE_SCHEMA] = N'dbo' AND [TABLE_NAME] = N'AssistantConversations'
             ORDER BY [ORDINAL_POSITION]
             """).ToListAsync();
-        Assert.Equal(new[] { "Id", "BuyerId", "CreatedAtUtc" }, columns);
+        Assert.Equal(new[]
+        {
+            "Id", "BuyerId", "CreatedAtUtc", "LastMessageSequence",
+            "ProcessingLeaseExpiresAtUtc", "ProcessingLeaseId"
+        }, columns);
 
         var primaryKeyCount = await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS [Value]
@@ -284,7 +292,7 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
             await migrator.MigrateAsync();
         }
 
-        Assert.Equal(Api15Migration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(Api16Migration, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

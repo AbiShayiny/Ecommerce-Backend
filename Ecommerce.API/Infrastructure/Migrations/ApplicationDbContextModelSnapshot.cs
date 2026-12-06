@@ -144,12 +144,69 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<long>("LastMessageSequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<DateTime?>("ProcessingLeaseExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ProcessingLeaseId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BuyerId")
                         .HasDatabaseName("IX_AssistantConversations_BuyerId");
 
-                    b.ToTable("AssistantConversations", "dbo");
+                    b.ToTable("AssistantConversations", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_AssistantConversations_LastMessageSequence", "[LastMessageSequence] >= 0");
+
+                            t.HasCheckConstraint("CK_AssistantConversations_ProcessingLeasePair", "([ProcessingLeaseId] IS NULL AND [ProcessingLeaseExpiresAtUtc] IS NULL) OR ([ProcessingLeaseId] IS NOT NULL AND [ProcessingLeaseExpiresAtUtc] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Chatbot.AssistantMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<long>("SequenceNumber")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "SequenceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AssistantMessages_ConversationId_SequenceNumber");
+
+                    b.ToTable("AssistantMessages", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_AssistantMessages_Content", "LEN(LTRIM(RTRIM([Content]))) > 0");
+
+                            t.HasCheckConstraint("CK_AssistantMessages_Role", "[Role] IN ('Buyer', 'Assistant')");
+
+                            t.HasCheckConstraint("CK_AssistantMessages_SequenceNumber", "[SequenceNumber] > 0");
+                        });
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Identity.AdminAccountStatusAudit", b =>
@@ -775,11 +832,11 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
                     b.ToTable("Suppliers", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Suppliers_CollectionAttestation", "([CollectionAddress] IS NULL AND [CollectionDistrict] IS NULL AND [CollectionDetailsAttestedAtUtc] IS NULL)\nOR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Suppliers_CollectionAttestation", "([CollectionAddress] IS NULL AND [CollectionDistrict] IS NULL AND [CollectionDetailsAttestedAtUtc] IS NULL)\r\nOR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Suppliers_CollectionInstructions", "[CollectionInstructions] IS NULL OR ([CollectionAddress] IS NOT NULL AND [CollectionDistrict] IS NOT NULL AND [CollectionDetailsAttestedAtUtc] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_Suppliers_RejectionReason_ApprovalStatus", "[RejectionReason] IS NULL OR\n([ApprovalStatus] = 3 AND LEN(LTRIM(RTRIM([RejectionReason]))) > 0)");
+                            t.HasCheckConstraint("CK_Suppliers_RejectionReason_ApprovalStatus", "[RejectionReason] IS NULL OR\r\n([ApprovalStatus] = 3 AND LEN(LTRIM(RTRIM([RejectionReason]))) > 0)");
                         });
                 });
 
@@ -1461,6 +1518,15 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasOne("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", null)
                         .WithMany()
                         .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Chatbot.AssistantMessage", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Chatbot.AssistantConversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

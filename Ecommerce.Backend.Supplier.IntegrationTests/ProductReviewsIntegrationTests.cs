@@ -114,7 +114,7 @@ public sealed partial class ProductReviewsIntegrationTests(SupplierIntegrationFi
     {
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        Assert.EndsWith("_AddAssistantConversations", (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.EndsWith("_AddAssistantMessages", (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
 

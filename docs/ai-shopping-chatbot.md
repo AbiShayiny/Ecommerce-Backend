@@ -1,4 +1,4 @@
-# AI Shopping Assistant — API 15
+# AI Shopping Assistant — APIs 15 and 16
 
 The AI Shopping Assistant is scoped to ordinary direct-shopping help: product search, product recommendations, product questions, suggested shopping requirements, and private conversation persistence and history. It does not include bidding assistance, supplier ranking, split-basket bidding, or offer comparison.
 
@@ -35,13 +35,13 @@ The transaction locks state in the existing order: Identity account, role member
 
 ## Persistence and retries
 
-Migration `20261205172414_AddAssistantConversations` adds `dbo.AssistantConversations` with `Id uniqueidentifier` primary key, required `BuyerId int`, and required `CreatedAtUtc datetime2`. It adds `IX_AssistantConversations_BuyerId` and a restrictive foreign key to `dbo.Buyers(Id)`. No Message table or assistant message is created. No existing table or historical migration is changed.
+Migration `20261205172414_AddAssistantConversations` adds `dbo.AssistantConversations` with `Id uniqueidentifier` primary key, required `BuyerId int`, and required `CreatedAtUtc datetime2`. It adds `IX_AssistantConversations_BuyerId` and a restrictive foreign key to `dbo.Buyers(Id)`. API 15 creates no message row. No historical migration is changed.
 
 Creation uses a SQL Server `SERIALIZABLE` transaction. Cancellation is passed to the authorization checks, insert, and commit. If commit reports an error, a separate scoped context checks committed state for the generated identifier and expected Buyer using a bounded five-second verification. A confirmed row may be returned as created; an unresolved outcome returns `503`. If request cancellation interrupts commit, the service verifies independently and then propagates cancellation; a row may have committed even though the client received no response.
 
 POST is not idempotent. Retrying after a timeout or uncertain client disconnect can create a second conversation. There is no undocumented deduplication key. Clients should not blindly retry an uncertain create request.
 
-## Rate limit
+## API 15 rate limit
 
 The endpoint permits five requests per Buyer per fixed one-minute window, with no queue. The limit is held in process memory, so it is enforced per application process and resets on restart. It is not distributed across multiple instances. Rejected calls return `429` with `Cache-Control: no-store` and do not create a row.
 
@@ -58,10 +58,48 @@ The endpoint permits five requests per Buyer per fixed one-minute window, with n
 
 Private responses and rate-limit responses are marked `no-store`. Database errors, connection details, identity secrets, and internal prompts are not returned.
 
+## Submit a message
+
+`POST /api/assistant/conversations/{conversationId}/messages` submits one Buyer message to a conversation owned by the authenticated Buyer. The request must use `Content-Type: application/json` and contain exactly one property named `message`, whose value is a non-empty string after trimming. Unknown or duplicate properties, wrong JSON types, blank text, or text over 2,000 characters are rejected. The body is limited to 16 KiB. The trimmed text is stored and sent to the provider; the server does not accept role, message ID, sequence, timestamp, product cards, model, or provider settings from the caller.
+
+```json
+{ "message": "Recommend a laptop under LKR 150000" }
+```
+
+An authorized request returns `201 Created` only after both the Buyer and Assistant messages have been committed as one pair. The response contains server-generated message IDs, sequence numbers, roles, UTC timestamps, plain-text content, and up to five Product cards. Product card names, category, price, stock, warranty, and image URL are reconstructed from current public database records; provider-supplied prices and product descriptions are never returned as authoritative Product data.
+
+API 16 requires a current Buyer JWT. Before any provider call, the server transaction rechecks the active account and token version, exact Buyer role, Buyer profile, unrevoked Buyer session, and conversation ownership. It returns the same `404` for a missing and foreign conversation. Authorization and conversation rows are locked only during the database checks and lease updates; no SQL transaction or row lock is held while the provider runs. Authorization and ownership are checked again in the pair-persistence transaction.
+
+Migration `20261206102442_AddAssistantMessages` adds `dbo.AssistantMessages` with a GUID primary key, a restrictive FK to `AssistantConversations`, a unique `(ConversationId, SequenceNumber)` index, role and content checks, and UTC creation time. Each accepted turn consumes consecutive sequence numbers: Buyer first, Assistant second. The conversation stores the last sequence and a nullable processing lease ID/expiry pair. A database transaction acquires a 35-second per-conversation lease before provider work; a concurrent submit for that conversation receives `409`. The pair, final sequence, and lease release are committed atomically. Failed provider work persists neither message; the lease is released or expires. An expired lease can be replaced, while the old request cannot commit against the new lease. There is no idempotency key or automatic provider retry, so a client retry after an uncertain network outcome may submit another turn.
+
+### Catalogue grounding and provider limits
+
+The service obtains candidates from the existing public product list and detail services, preserving their current publication, category, and supplier eligibility rules. It filters out out-of-stock products and caps the provider context at 20 products and 16,000 estimated characters. It applies basic text/category and price-range matching; this is a bounded search heuristic, not semantic or vector search. History is limited to the latest 10 messages and 8,000 characters. Provider output is limited to 4,000 characters, must be plain text without URLs or markup, and can return at most 20 candidate IDs; the application filters those IDs to supplied candidates and returns at most five current database-backed recommendations. If a selected product is no longer public, in stock, or unchanged from the provider snapshot, the turn returns `409` and stores no messages.
+
+The production provider is intentionally unconfigured. No live AI adapter, provider credential, or production fallback is included. Until a provider is approved and configured, authorized submissions return `503` without creating messages. Integration tests replace this boundary with a deterministic fake; that fake is test-only and is not registered in production.
+
+API 16 has a separate in-process fixed-window limit of five requests per Buyer per minute and a global provider concurrency cap of eight active requests per process. The rate limit does not queue requests and is not distributed across instances. Body and provider execution are bounded; provider execution times out after 20 seconds.
+
+### API 16 responses
+
+- `201`: both messages and the current recommendation cards were committed.
+- `400`: malformed, oversized-in-content, over-posted, blank, or too-long message JSON.
+- `401` / `403`: missing or invalid authentication / current Buyer authorization failure.
+- `404`: conversation is missing or belongs to another Buyer.
+- `409`: the conversation is busy or changed, or catalogue data changed during provider work.
+- `413` / `415`: request body exceeds 16 KiB / unsupported or missing content type.
+- `429`: Buyer message rate limit exceeded.
+- `502`: malformed or unsafe provider response.
+- `503`: provider unavailable or busy, SQL Server unavailable, or persistence outcome could not be confirmed.
+- `504`: provider timeout.
+- `500`: unexpected failure, returned without SQL details or stack traces.
+
+Responses are marked `Cache-Control: no-store`. Provider prompts, SQL details, credentials, and internal exception content are not returned. The rate limit and concurrency cap are process-local and reset on restart; production deployments requiring fleet-wide limits need shared coordination.
+
 ## Provider and future API boundaries
 
-API 15 does not call an AI provider, use provider credentials, consume AI tokens, access vector search, read product catalog data, or access file storage. Provider integration belongs to API 16 message submission.
+API 15 does not call an AI provider, use provider credentials, consume AI tokens, access vector search, or read product catalogue data. API 16 defines the provider boundary but has no configured production provider and makes no live provider calls until one is approved and configured.
 
-API 16 (`POST /api/assistant/conversations/{conversationId}/messages`) and API 17 (`GET /api/assistant/conversations/{conversationId}`) are not implemented. Message persistence, history authorization, conversation retention/deletion, and long-term storage quotas remain future work. This API implements no Bidding functionality.
+API 17 (`GET /api/assistant/conversations/{conversationId}`) is not implemented. Conversation retrieval, retention/deletion policy, and long-term storage quotas remain future work. This API implements no Bidding functionality.
 
 Production deployment still needs a retention and deletion policy, multi-instance rate-limit enforcement if required, and the later message/history authorization design.

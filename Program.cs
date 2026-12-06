@@ -190,14 +190,23 @@ namespace Ecommerce_Backend
                 var isAssistantConversationCreate = HttpMethods.IsPost(context.Request.Method) &&
                     string.Equals(context.Request.Path.Value?.TrimEnd('/'),
                         "/api/assistant/conversations", StringComparison.OrdinalIgnoreCase);
+                var isAssistantMessageSubmit = HttpMethods.IsPost(context.Request.Method) &&
+                    IsAssistantMessageSubmitPath(context.Request.Path);
                 if (isAdminPendingImageList || isAdminImagePreview || isAdminImageModeration)
                 {
                     context.Response.Headers.CacheControl = "no-store";
                 }
 
-                if (isAssistantConversationCreate)
+                if (isAssistantConversationCreate || isAssistantMessageSubmit)
                 {
                     context.Response.Headers.CacheControl = "no-store";
+                }
+
+                if (isAssistantMessageSubmit &&
+                    context.Request.ContentLength is > AssistantMessagesController.MaximumRequestBodyBytes)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
                 }
 
                 if (isAdminImagePreview || isAdminImageModeration)
@@ -413,6 +422,11 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IBuyerProfileService, BuyerProfileService>();
                 builder.Services.AddScoped<IAssistantConversationRepository, AssistantConversationRepository>();
                 builder.Services.AddScoped<IAssistantConversationService, AssistantConversationService>();
+                builder.Services.AddScoped<IAssistantMessageRepository, AssistantMessageRepository>();
+                builder.Services.AddScoped<IAssistantMessageService, AssistantMessageService>();
+                builder.Services.AddScoped<IAssistantCatalogueService, AssistantCatalogueService>();
+                builder.Services.AddSingleton<IAssistantAiProvider, UnconfiguredAssistantAiProvider>();
+                builder.Services.AddSingleton<IAssistantProviderConcurrencyGate, AssistantProviderConcurrencyGate>();
 
                 builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
                 builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
@@ -585,6 +599,8 @@ namespace Ecommerce_Backend
                     options.AddPolicy(SupplierRegistrationController.RegistrationRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 5));
                     options.AddPolicy(AssistantConversationsController.CreateRateLimitPolicy,
+                        context => CreateBuyerRateLimitPartition(context, permitLimit: 5));
+                    options.AddPolicy(AssistantMessagesController.SubmitRateLimitPolicy,
                         context => CreateBuyerRateLimitPartition(context, permitLimit: 5));
                 });
             }
@@ -1127,6 +1143,17 @@ JwtPayload CreatePayload() => new()
                     QueueLimit = 0,
                     AutoReplenishment = true
                 });
+        }
+
+        private static bool IsAssistantMessageSubmitPath(PathString path)
+        {
+            var segments = path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return segments is { Length: 5 } &&
+                string.Equals(segments[0], "api", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[1], "assistant", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[2], "conversations", StringComparison.OrdinalIgnoreCase) &&
+                Guid.TryParse(segments[3], out var conversationId) && conversationId != Guid.Empty &&
+                string.Equals(segments[4], "messages", StringComparison.OrdinalIgnoreCase);
         }
 
         private static async Task<int> VerifyAdminPasswordAsync()
