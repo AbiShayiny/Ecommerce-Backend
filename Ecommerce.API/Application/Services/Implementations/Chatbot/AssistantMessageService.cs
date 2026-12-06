@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Ecommerce_Backend.Application.DTOs.Chatbot;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Chatbot;
 using Ecommerce_Backend.Application.Services.Interfaces.Chatbot;
@@ -20,10 +19,6 @@ public sealed class AssistantMessageService(
     public const int MaximumProviderRecommendationIds = 20;
     public const int MaximumRecommendations = 5;
     public static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(20);
-
-    private static readonly Regex UrlOrMarkupPattern = new(
-        @"https?://|www\.|[<>]",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private const string TrustedInstructions = """
         You provide informational direct-shopping help only. Do not help with bidding, supplier offer ranking,
@@ -103,6 +98,10 @@ public sealed class AssistantMessageService(
                 {
                     return new(AssistantMessageSubmissionStatus.ProviderTimeout);
                 }
+                catch (AssistantAiProviderThrottledException)
+                {
+                    return new(AssistantMessageSubmissionStatus.ProviderBusy);
+                }
                 catch (AssistantAiProviderUnavailableException)
                 {
                     return new(AssistantMessageSubmissionStatus.ProviderUnavailable);
@@ -113,7 +112,7 @@ public sealed class AssistantMessageService(
                 }
             }
 
-            if (response is null || !TryNormalizeProviderContent(response.Content, out var assistantContent) ||
+            if (response is null || !AssistantAiResponseRules.TryNormalizeContent(response.Content, out var assistantContent) ||
                 response.RecommendedProductIds is null ||
                 response.RecommendedProductIds.Count > MaximumProviderRecommendationIds)
             {
@@ -213,14 +212,6 @@ public sealed class AssistantMessageService(
 
         bounded.Reverse();
         return bounded;
-    }
-
-    private static bool TryNormalizeProviderContent(string? content, out string normalized)
-    {
-        normalized = content?.Trim() ?? string.Empty;
-        return normalized.Length > 0 && normalized.Length <= MaximumAssistantResponseLength &&
-            !UrlOrMarkupPattern.IsMatch(normalized) &&
-            normalized.All(character => !char.IsControl(character) || character is '\r' or '\n' or '\t');
     }
 
     private static AssistantMessageMetadataResponse ToMetadata(AssistantMessage message) => new(

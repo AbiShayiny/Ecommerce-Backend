@@ -77,6 +77,27 @@ public sealed class AssistantMessageTests
     }
 
     [Fact]
+    public async Task ThrottledProviderReturnsBusyAndReleasesConversationLease()
+    {
+        var repository = new FakeMessageRepository();
+        var catalogue = new FakeCatalogue();
+        var service = new AssistantMessageService(
+            repository,
+            catalogue,
+            new ThrottledProvider(),
+            new AssistantProviderConcurrencyGate(),
+            TimeProvider.System);
+
+        var result = await service.SubmitAsync(
+            Guid.NewGuid(), Guid.NewGuid(), 0, Guid.NewGuid(), "help me shop", CancellationToken.None);
+
+        Assert.Equal(AssistantMessageSubmissionStatus.ProviderBusy, result.Status);
+        Assert.Equal(1, repository.AcquireCount);
+        Assert.Equal(1, repository.ReleaseCount);
+        Assert.Equal(1, catalogue.SearchCount);
+    }
+
+    [Fact]
     public async Task ProviderConcurrencyGateRejectsOverflowAndReleasesPermit()
     {
         var gate = new AssistantProviderConcurrencyGate();
@@ -143,5 +164,15 @@ public sealed class AssistantMessageTests
             CancellationToken cancellationToken) =>
             Task.FromResult(new AssistantCatalogueRecommendationLookup(
                 true, Array.Empty<AssistantProductRecommendationResponse>()));
+    }
+
+    private sealed class ThrottledProvider : IAssistantAiProvider
+    {
+        public bool IsConfigured => true;
+
+        public Task<AssistantAiResponse> GenerateAsync(
+            AssistantAiRequest request,
+            CancellationToken cancellationToken) =>
+            throw new AssistantAiProviderThrottledException();
     }
 }
