@@ -21,7 +21,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeSeventySixDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeSeventySevenDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -67,6 +67,10 @@ public sealed class MergedRouteIntegrationTests
         using var anonymousAssistant = await client.PostAsJsonAsync("/api/assistant/conversations", new { });
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousAssistant.StatusCode);
         Assert.True(anonymousAssistant.Headers.CacheControl?.NoStore);
+        using var anonymousAssistantHistory = await client.GetAsync(
+            $"/api/assistant/conversations/{Guid.NewGuid():D}");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousAssistantHistory.StatusCode);
+        Assert.True(anonymousAssistantHistory.Headers.CacheControl?.NoStore);
 
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
@@ -83,13 +87,16 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(76, routes.Length);
+        Assert.Equal(77, routes.Length);
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/assistant/conversations", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'),
                 "api/assistant/conversations/{conversationId:guid}/messages", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(1, routes.Count(route =>
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'),
+                "api/assistant/conversations/{conversationId:guid}", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, routes.Count(route =>
             route.Pattern.Contains("api/assistant/conversations/", StringComparison.OrdinalIgnoreCase)));
         Assert.Single(routes, route => string.Equals(route.Method, "DELETE", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/reviews/{reviewId:long}", StringComparison.OrdinalIgnoreCase));
