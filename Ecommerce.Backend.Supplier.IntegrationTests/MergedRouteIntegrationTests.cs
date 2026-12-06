@@ -21,7 +21,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeSeventyFourDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeSeventyFiveDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -64,6 +64,10 @@ public sealed class MergedRouteIntegrationTests
         });
         Assert.Equal(HttpStatusCode.TooManyRequests, confirmRateLimited.StatusCode);
 
+        using var anonymousAssistant = await client.PostAsJsonAsync("/api/assistant/conversations", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousAssistant.StatusCode);
+        Assert.True(anonymousAssistant.Headers.CacheControl?.NoStore);
+
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
             .SelectMany(endpoint =>
@@ -79,7 +83,10 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(74, routes.Length);
+        Assert.Equal(75, routes.Length);
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/assistant/conversations", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(routes, route => route.Pattern.Contains("api/assistant/conversations/", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "DELETE", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/reviews/{reviewId:long}", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "PUT", StringComparison.OrdinalIgnoreCase)

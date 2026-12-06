@@ -1,6 +1,7 @@
 using System;
 using Ecommerce_Backend.Domain.Entities.Buyer;
 using Ecommerce_Backend.Domain.Entities.Cart;
+using Ecommerce_Backend.Domain.Entities.Chatbot;
 using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Domain.Entities.Product;
 using Ecommerce_Backend.Domain.Entities.Review;
@@ -36,6 +37,7 @@ public sealed class ApplicationDbContext
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
+    public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SupplierApprovalAudit> SupplierApprovalAudits => Set<SupplierApprovalAudit>();
     public DbSet<SupplierReviewHistory> SupplierReviewHistory => Set<SupplierReviewHistory>();

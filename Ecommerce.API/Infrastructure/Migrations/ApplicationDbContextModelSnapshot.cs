@@ -133,6 +133,25 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.ToTable("Categories", (string)null);
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Chatbot.AssistantConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("BuyerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerId")
+                        .HasDatabaseName("IX_AssistantConversations_BuyerId");
+
+                    b.ToTable("AssistantConversations", "dbo");
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Identity.AdminAccountStatusAudit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1435,6 +1454,15 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ParentCategory");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Chatbot.AssistantConversation", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", null)
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Notification.Notification", b =>
