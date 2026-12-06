@@ -38,6 +38,7 @@ public sealed class ApplicationDbContext
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
+    public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SupplierApprovalAudit> SupplierApprovalAudits => Set<SupplierApprovalAudit>();
     public DbSet<SupplierReviewHistory> SupplierReviewHistory => Set<SupplierReviewHistory>();
