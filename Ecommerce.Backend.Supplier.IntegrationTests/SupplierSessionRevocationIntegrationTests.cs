@@ -70,9 +70,73 @@ public sealed class SupplierSessionRevocationIntegrationTests(SupplierIntegratio
         Assert.True(account.IsActive);
     }
 
+    [Fact]
+    public async Task DedicatedLoginRotatesAndLogoutRevokesSession()
+    {
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var session = await LoginSupplierAsync(supplier.Email, supplier.Password);
+        using var access = await GetProfileAsync(session.Login.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, access.StatusCode);
+        using var refresh = await RefreshAsync(session.RefreshCookie);
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var rotated = ExtractRefreshCookie(refresh);
+        Assert.NotEqual(session.RefreshCookie, rotated);
+        var refreshedLogin = await refresh.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(refreshedLogin);
+        using var logoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
+        AddTrustedSessionHeaders(logoutRequest);
+        logoutRequest.Headers.TryAddWithoutValidation("Cookie", rotated);
+        using var logout = await fixture.Client.SendAsync(logoutRequest);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.True(logout.Headers.TryGetValues("Set-Cookie", out var cookies));
+        Assert.Contains(cookies!, c => c.StartsWith(RefreshCookieName + "=", StringComparison.Ordinal));
+        using var deniedAccess = await GetProfileAsync(refreshedLogin.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedAccess.StatusCode);
+        using var deniedRefresh = await RefreshAsync(rotated);
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedRefresh.StatusCode);
+    }
+
+    [Fact]
+    public async Task ReusingRotatedCredentialRevokesDedicatedSupplierSession()
+    {
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var session = await LoginSupplierAsync(supplier.Email, supplier.Password);
+        using var refresh = await RefreshAsync(session.RefreshCookie);
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var rotated = ExtractRefreshCookie(refresh);
+        using var replay = await RefreshAsync(session.RefreshCookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        using var deniedRefresh = await RefreshAsync(rotated);
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedRefresh.StatusCode);
+        using var deniedAccess = await GetProfileAsync(session.Login.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedAccess.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConcurrentRefreshOfSameCredentialRevokesTheSessionOnReuse()
+    {
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var session = await LoginSupplierAsync(supplier.Email, supplier.Password);
+        var responses = await Task.WhenAll(RefreshAsync(session.RefreshCookie), RefreshAsync(session.RefreshCookie));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Unauthorized);
+            var rotated = ExtractRefreshCookie(responses.Single(response => response.StatusCode == HttpStatusCode.OK));
+            using var deniedRefresh = await RefreshAsync(rotated);
+            Assert.Equal(HttpStatusCode.Unauthorized, deniedRefresh.StatusCode);
+            using var deniedAccess = await GetProfileAsync(session.Login.AccessToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, deniedAccess.StatusCode);
+        }
+        finally
+        {
+            foreach (var response in responses) response.Dispose();
+        }
+    }
+
     private async Task<(LoginResponse Login, string RefreshCookie)> LoginSupplierAsync(string email, string password)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/supplier/login");
         AddTrustedSessionHeaders(request);
         request.Content = JsonContent.Create(new LoginRequest { Email = email, Password = password });
 

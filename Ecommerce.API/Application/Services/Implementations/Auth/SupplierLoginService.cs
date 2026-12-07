@@ -158,7 +158,8 @@ public sealed class SupplierLoginService(
             "Bearer",
             token.ExpiresInSeconds);
 
-        return new SupplierLoginResult(SupplierLoginOutcome.Authenticated, response);
+        return new SupplierLoginResult(SupplierLoginOutcome.Authenticated, response,
+            RefreshCredential: session.RefreshCredential, RefreshExpiresAtUtc: session.AbsoluteExpiresAtUtc);
     }
 
     private static SupplierLoginResult InvalidCredentials() =>
