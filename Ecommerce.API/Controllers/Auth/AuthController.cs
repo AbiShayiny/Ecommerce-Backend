@@ -144,6 +144,7 @@ public sealed class AuthController(
         }
     }
 
+    /// <summary>Signs in an eligible Admin, Supplier, or password-bearing Buyer.</summary>
     [AllowAnonymous]
     [HttpPost("login")]
     [EnableRateLimiting(PasswordLoginRateLimitPolicy)]

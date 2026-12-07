@@ -56,7 +56,7 @@ public sealed class PasswordLoginService(
         cancellationToken.ThrowIfCancellationRequested();
 
         if (roles.Count != 1 ||
-            roles[0] is not (UserRoles.Admin or UserRoles.Supplier))
+            roles[0] is not (UserRoles.Admin or UserRoles.Supplier or UserRoles.Buyer))
         {
             return null;
         }
