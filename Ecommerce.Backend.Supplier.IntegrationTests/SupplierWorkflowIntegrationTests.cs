@@ -590,8 +590,14 @@ public sealed class SupplierWorkflowIntegrationTests(SupplierIntegrationFixture 
         return (await response.Content.ReadFromJsonAsync<CategoryResponse>())!;
     }
 
-    private Task<HttpResponseMessage> LoginSupplierAsync(string email, string password) =>
-        fixture.Client.PostAsJsonAsync("/api/supplier/login", new LoginRequest { Email = email, Password = password });
+    private async Task<HttpResponseMessage> LoginSupplierAsync(string email, string password)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/supplier/login");
+        request.Headers.Add("Origin", "https://integration.test");
+        request.Headers.Add("X-CSRF-Protection", "1");
+        request.Content = JsonContent.Create(new LoginRequest { Email = email, Password = password });
+        return await fixture.Client.SendAsync(request);
+    }
 
     private Task<HttpResponseMessage> GetWithBearerAsync(string path, string token) =>
         SendWithBearerAsync(HttpMethod.Get, path, token);
