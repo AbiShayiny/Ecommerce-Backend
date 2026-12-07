@@ -190,6 +190,8 @@ namespace Ecommerce_Backend
                 var isAssistantConversationCreate = HttpMethods.IsPost(context.Request.Method) &&
                     string.Equals(context.Request.Path.Value?.TrimEnd('/'),
                         "/api/assistant/conversations", StringComparison.OrdinalIgnoreCase);
+                var isAssistantConversationHistory = HttpMethods.IsGet(context.Request.Method) &&
+                    IsAssistantConversationHistoryPath(context.Request.Path);
                 var isAssistantMessageSubmit = HttpMethods.IsPost(context.Request.Method) &&
                     IsAssistantMessageSubmitPath(context.Request.Path);
                 if (isAdminPendingImageList || isAdminImagePreview || isAdminImageModeration)
@@ -197,7 +199,7 @@ namespace Ecommerce_Backend
                     context.Response.Headers.CacheControl = "no-store";
                 }
 
-                if (isAssistantConversationCreate || isAssistantMessageSubmit)
+                if (isAssistantConversationCreate || isAssistantConversationHistory || isAssistantMessageSubmit)
                 {
                     context.Response.Headers.CacheControl = "no-store";
                 }
@@ -349,15 +351,28 @@ namespace Ecommerce_Backend
             // Add services to the container.
             builder.Services.AddControllers();
 
-            var supplierCorsOrigins =
+            var allowedCorsOrigins =
                 builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
             builder.Services.AddCors(options =>
             {
+                options.AddDefaultPolicy(policy =>
+                {
+                    if (allowedCorsOrigins.Length > 0)
+                    {
+                        policy.WithOrigins(allowedCorsOrigins);
+                    }
+
+                    policy.WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
+                        .WithHeaders("Authorization", "Content-Type", "X-CSRF-Protection",
+                            "If-Match", "Idempotency-Key")
+                        .WithExposedHeaders("ETag")
+                        .AllowCredentials();
+                });
                 options.AddPolicy(SupplierProfileController.CorsPolicyName, policy =>
                 {
-                    if (supplierCorsOrigins.Length > 0)
+                    if (allowedCorsOrigins.Length > 0)
                     {
-                        policy.WithOrigins(supplierCorsOrigins);
+                        policy.WithOrigins(allowedCorsOrigins);
                     }
 
                     policy.WithMethods("GET", "PUT")
@@ -366,9 +381,9 @@ namespace Ecommerce_Backend
                 });
                 options.AddPolicy(AdminSupplierDocumentReviewCorsPolicy.Name, policy =>
                 {
-                    if (supplierCorsOrigins.Length > 0)
+                    if (allowedCorsOrigins.Length > 0)
                     {
-                        policy.WithOrigins(supplierCorsOrigins);
+                        policy.WithOrigins(allowedCorsOrigins);
                     }
 
                     policy.WithMethods("GET")
@@ -1154,6 +1169,15 @@ JwtPayload CreatePayload() => new()
                 string.Equals(segments[2], "conversations", StringComparison.OrdinalIgnoreCase) &&
                 Guid.TryParse(segments[3], out var conversationId) && conversationId != Guid.Empty &&
                 string.Equals(segments[4], "messages", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAssistantConversationHistoryPath(PathString path)
+        {
+            const string routePrefix = "/api/assistant/conversations/";
+            var value = path.Value?.TrimEnd('/');
+            return value is not null &&
+                value.StartsWith(routePrefix, StringComparison.OrdinalIgnoreCase) &&
+                !value[routePrefix.Length..].Contains('/');
         }
 
         private static async Task<int> VerifyAdminPasswordAsync()

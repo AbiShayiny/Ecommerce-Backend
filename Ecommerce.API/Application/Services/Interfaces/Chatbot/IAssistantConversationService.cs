@@ -1,4 +1,5 @@
 using Ecommerce_Backend.Application.DTOs.Chatbot;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Chatbot;
 
 namespace Ecommerce_Backend.Application.Services.Interfaces.Chatbot;
 
@@ -8,6 +9,14 @@ public interface IAssistantConversationService
         Guid buyerUserId,
         long tokenVersion,
         Guid sessionId,
+        CancellationToken cancellationToken);
+
+    Task<AssistantConversationHistoryResult> GetHistoryAsync(
+        Guid conversationId,
+        Guid buyerUserId,
+        long tokenVersion,
+        Guid sessionId,
+        AssistantConversationHistoryQuery query,
         CancellationToken cancellationToken);
 }
 
@@ -21,3 +30,7 @@ public enum AssistantConversationServiceOutcome
     Unauthorized,
     Forbidden
 }
+
+public sealed record AssistantConversationHistoryResult(
+    AssistantConversationHistoryReadOutcome Outcome,
+    AssistantConversationHistoryResponse? History = null);

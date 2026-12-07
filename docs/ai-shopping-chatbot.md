@@ -1,4 +1,4 @@
-# AI Shopping Assistant — APIs 15 and 16
+# AI Shopping Assistant — APIs 15, 16 and 17
 
 The AI Shopping Assistant is scoped to ordinary direct-shopping help: product search, product recommendations, product questions, suggested shopping requirements, and private conversation persistence and history. It does not include bidding assistance, supplier ranking, split-basket bidding, or offer comparison.
 
@@ -14,7 +14,7 @@ The request requires `Content-Type: application/json` and exactly an empty JSON 
 
 An absent body, malformed JSON, a non-object JSON value, or any JSON property is rejected. The server does not accept `BuyerId`, `UserId`, `OwnerId`, `ConversationId`, timestamps, role, prompt, provider/model settings, token limits, or status fields.
 
-Successful response: `201 Created`, with no `Location` header because the future conversation retrieval route is not implemented.
+Successful response: `201 Created`.
 
 ```json
 {
@@ -108,10 +108,80 @@ API 16 has a separate in-process fixed-window limit of five requests per Buyer p
 
 Responses are marked `Cache-Control: no-store`. Provider prompts, SQL details, credentials, and internal exception content are not returned. The rate limit and concurrency cap are process-local and reset on restart; production deployments requiring fleet-wide limits need shared coordination.
 
+## API 17: retrieve a conversation
+
+`GET /api/assistant/conversations/{conversationId:guid}` returns the authenticated Buyer's own conversation metadata and one bounded page of persisted messages. It works with the AI provider unconfigured or unavailable and never invokes a provider.
+
+Example initial request:
+
+```http
+GET /api/assistant/conversations/9d362f39-991b-477d-a093-ad4432a1ea24
+Authorization: Bearer <buyer-token>
+```
+
+Example older-page request:
+
+```http
+GET /api/assistant/conversations/9d362f39-991b-477d-a093-ad4432a1ea24?pageSize=20&beforeSequence=41
+Authorization: Bearer <buyer-token>
+```
+
+`pageSize` defaults to 20 and must be an integer from 1 through 100. `beforeSequence` is optional and must be a positive 64-bit integer; it is an exclusive cursor, so only messages with a lower sequence number are eligible. Repeated values, empty values, comma-separated values, malformed or overflowing integers, unknown query keys, and Buyer/Owner identity query keys return `400`. A malformed GUID does not match the constrained route and returns `404`; an empty GUID returns the same generic `404` as a missing conversation for an authenticated Buyer.
+
+The repository selects the newest eligible `pageSize + 1` rows in descending sequence order, trims the extra row to determine `hasMore`, then returns the selected messages in ascending order. If older rows remain, `nextBeforeSequence` is the oldest sequence in the returned page; otherwise it is `null`. Pages contain individual messages, not complete turns, so an odd page size can split a Buyer/Assistant pair across pages. Newer messages appended between requests do not change the exclusive boundary of an older-page cursor. Traversal is not a frozen snapshot across independent HTTP requests.
+
+An owned conversation with no messages returns `200` with an empty `messages` array. A valid cursor with no older messages also returns `200`, an empty array, `hasMore: false`, and a null cursor.
+
+Example response:
+
+```json
+{
+  "conversationId": "9d362f39-991b-477d-a093-ad4432a1ea24",
+  "createdAtUtc": "2026-12-05T12:30:00Z",
+  "messages": [
+    {
+      "messageId": "d613a95d-697e-4151-872e-81058298632b",
+      "sequenceNumber": 41,
+      "role": "Buyer",
+      "content": "Recommend a laptop under Rs. 150000",
+      "createdAtUtc": "2026-12-06T12:30:00Z"
+    },
+    {
+      "messageId": "a640fa2a-4899-47f9-aa66-b8a104627fc0",
+      "sequenceNumber": 42,
+      "role": "Assistant",
+      "content": "I found an option that matches your request.",
+      "createdAtUtc": "2026-12-06T12:30:01Z"
+    }
+  ],
+  "pagination": {
+    "pageSize": 20,
+    "hasMore": false,
+    "nextBeforeSequence": null
+  }
+}
+```
+
+The response contains only the conversation ID and UTC creation time, persisted message IDs, sequence numbers, roles, content and UTC creation times, plus pagination metadata. It does not include Buyer IDs, identity/session/token details, processing lease state, provider settings, prompts, recommendation cards, or other catalogue data. API 16 does not persist recommendation snapshots, so API 17 neither reconstructs historical cards from today's catalogue nor regenerates past answers. The stored assistant text has not been independently verified as factual. Frontends must render message content as escaped plain text.
+
+The controller and middleware apply `Cache-Control: private, no-store`, including authentication short-circuits for this route. API 17 has no dedicated rate limit and does not consume API 15 conversation-creation or API 16 message-submission quotas; its database result is bounded to at most 101 messages. Request cancellation propagates. Recognized temporary SQL Server failures return a generic `503`; unexpected failures return a generic `500` without SQL details or message content.
+
+### API 17 responses
+
+- `200`: an owned conversation page was retrieved.
+- `400`: pagination values are invalid, repeated, empty, comma-separated, overflowing, or include unsupported query keys.
+- `401`: the JWT, account, token version, session, or Buyer profile is not current.
+- `403`: the authenticated account does not have current Buyer role membership.
+- `404`: the conversation is missing or belongs to another Buyer; malformed GUIDs do not match the constrained route.
+- `503`: SQL Server is temporarily unavailable.
+- `500`: unexpected failure, returned without SQL details or message content.
+
+The read runs in a short SQL Server `SERIALIZABLE` transaction. It rechecks the active account and token version, current exact Buyer role membership, lockout state, Buyer profile, and matching unrevoked, unexpired Buyer session in the existing account/role/profile/session lock order. It then locks and verifies the conversation's Buyer owner before querying messages. A missing or foreign conversation returns the same `404`, and foreign message rows are not loaded. API 16 uses the same conversation-row lock when it commits a message pair, so API 17 observes either the previous committed history or the complete new pair, not an uncommitted half turn. The short transaction ends before the response is sent; later authorization changes cannot retroactively invalidate data already read or transmitted. An active API 16 processing lease does not block the read and is neither acquired nor changed by API 17.
+
 ## Provider and future API boundaries
 
 API 15 does not call an AI provider, use provider credentials, consume AI tokens, access vector search, or read product catalogue data. API 16 defines the provider boundary but has no configured production provider and makes no live provider calls until one is approved and configured.
 
-API 17 (`GET /api/assistant/conversations/{conversationId}`) is not implemented. Conversation retrieval, retention/deletion policy, and long-term storage quotas remain future work. This API implements no Bidding functionality.
+Conversation listing, renaming, sharing, deletion, message editing/deletion, historical recommendation snapshots, retention/deletion policy, and long-term storage quotas remain future work. This API implements no Bidding functionality.
 
 Production deployment still needs a retention and deletion policy, multi-instance rate-limit enforcement if required, and the later message/history authorization design.

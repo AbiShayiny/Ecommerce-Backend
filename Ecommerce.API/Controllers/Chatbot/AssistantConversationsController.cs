@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ecommerce_Backend.Application.DTOs.Chatbot;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Chatbot;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
@@ -14,7 +15,6 @@ namespace Ecommerce_Backend.Controllers.Chatbot;
 [ApiController]
 [Authorize(Roles = UserRoles.Buyer)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-[EnableRateLimiting(CreateRateLimitPolicy)]
 public sealed class AssistantConversationsController(
     IAssistantConversationService conversations,
     ILogger<AssistantConversationsController> logger) : ControllerBase
@@ -23,6 +23,7 @@ public sealed class AssistantConversationsController(
 
     [HttpPost("/api/assistant/conversations")]
     [Consumes("application/json")]
+    [EnableRateLimiting(CreateRateLimitPolicy)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -81,6 +82,103 @@ public sealed class AssistantConversationsController(
             return Problem(statusCode: 500, title: "Unable to create the conversation.");
         }
     }
+
+    [HttpGet("/api/assistant/conversations/{conversationId:guid}")]
+    [ProducesResponseType<AssistantConversationHistoryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetHistory(
+        Guid conversationId,
+        [FromQuery] AssistantConversationHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (!ValidateHistoryQueryShape())
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
+        if (account is null || !Guid.TryParseExact(
+            User.FindFirst(JwtOptions.SessionClaimType)?.Value, "D", out var sessionId) ||
+            sessionId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await conversations.GetHistoryAsync(
+                conversationId,
+                account.UserId,
+                account.TokenVersion,
+                sessionId,
+                query,
+                cancellationToken);
+            return result.Outcome switch
+            {
+                AssistantConversationHistoryReadOutcome.Retrieved when result.History is not null =>
+                    Ok(result.History),
+                AssistantConversationHistoryReadOutcome.InvalidRequest =>
+                    Problem(statusCode: StatusCodes.Status400BadRequest, title: "Provide valid pagination values."),
+                AssistantConversationHistoryReadOutcome.Unauthorized => Unauthorized(),
+                AssistantConversationHistoryReadOutcome.Forbidden => Forbid(),
+                AssistantConversationHistoryReadOutcome.NotFound => ConversationNotFound(),
+                _ => throw new InvalidOperationException("Unexpected conversation history result.")
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (IsRecognizedDatabaseUnavailable(exception))
+        {
+            logger.LogWarning("Assistant conversation history is temporarily unavailable. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Conversation history is temporarily unavailable.");
+        }
+        catch (Exception)
+        {
+            logger.LogError("Assistant conversation history failed. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+            return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                title: "Unable to retrieve conversation history.");
+        }
+    }
+
+    private bool ValidateHistoryQueryShape()
+    {
+        var allowedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "pageSize",
+            "beforeSequence"
+        };
+
+        foreach (var name in Request.Query.Keys)
+        {
+            if (!allowedNames.Contains(name))
+            {
+                ModelState.AddModelError(name, "This query parameter is not supported.");
+                continue;
+            }
+
+            var values = Request.Query[name];
+            if (values.Count != 1 || string.IsNullOrWhiteSpace(values[0]) || values[0]!.Contains(','))
+            {
+                ModelState.AddModelError(name, "Supply exactly one non-empty integer value.");
+            }
+        }
+
+        return ModelState.IsValid;
+    }
+
+    private IActionResult ConversationNotFound() =>
+        Problem(statusCode: StatusCodes.Status404NotFound, title: "Conversation not found.");
 
     private static bool IsRecognizedDatabaseUnavailable(Exception exception)
     {

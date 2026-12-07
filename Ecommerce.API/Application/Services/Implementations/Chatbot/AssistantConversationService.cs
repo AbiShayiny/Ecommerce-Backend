@@ -41,4 +41,61 @@ public sealed class AssistantConversationService(
             _ => throw new InvalidOperationException("Unexpected assistant conversation creation outcome.")
         };
     }
+
+    public async Task<AssistantConversationHistoryResult> GetHistoryAsync(
+        Guid conversationId,
+        Guid buyerUserId,
+        long tokenVersion,
+        Guid sessionId,
+        AssistantConversationHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (query.PageSize is < 1 or > AssistantConversationHistoryQuery.MaximumPageSize ||
+            query.BeforeSequence is <= 0)
+        {
+            return new(AssistantConversationHistoryReadOutcome.InvalidRequest);
+        }
+
+        if (conversationId == Guid.Empty)
+        {
+            return new(AssistantConversationHistoryReadOutcome.NotFound);
+        }
+
+        if (buyerUserId == Guid.Empty || sessionId == Guid.Empty || tokenVersion < 0)
+        {
+            return new(AssistantConversationHistoryReadOutcome.Unauthorized);
+        }
+
+        var result = await repository.GetHistoryAsync(
+            conversationId,
+            buyerUserId,
+            tokenVersion,
+            sessionId,
+            query.PageSize,
+            query.BeforeSequence,
+            cancellationToken);
+        if (result.Outcome != AssistantConversationHistoryReadOutcome.Retrieved || result.Snapshot is null)
+        {
+            return new(result.Outcome);
+        }
+
+        var messages = result.Snapshot.Messages.Select(message => new AssistantMessageMetadataResponse(
+            message.MessageId,
+            message.SequenceNumber,
+            message.Role.ToString(),
+            message.Content,
+            DateTime.SpecifyKind(message.CreatedAtUtc, DateTimeKind.Utc))).ToArray();
+        var history = new AssistantConversationHistoryResponse(
+            result.Snapshot.ConversationId,
+            DateTime.SpecifyKind(result.Snapshot.CreatedAtUtc, DateTimeKind.Utc),
+            messages,
+            new AssistantConversationHistoryPaginationResponse(
+                query.PageSize,
+                result.Snapshot.HasMore,
+                result.Snapshot.NextBeforeSequence));
+        return new(AssistantConversationHistoryReadOutcome.Retrieved, history);
+    }
 }
