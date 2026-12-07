@@ -31,6 +31,54 @@ public sealed class PasswordResetConfirmationIntegrationTests(SupplierIntegratio
     private const string NewPassword = "NewExamplePassword-2026!";
 
     [Fact]
+    public async Task BuyerPasswordLoginSessionIsRevokedByPasswordReset()
+    {
+        const string oldPassword = "OriginalBuyerPassword-2026!";
+        var buyer = await CreateBuyerAsync(oldPassword);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login") { Content = JsonContent.Create(new { email = buyer.Email, password = oldPassword }) };
+        request.Headers.Add("Origin", "https://integration.test");
+        request.Headers.Add("X-CSRF-Protection", "1");
+        using var login = await fixture.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var body = await login.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(buyer.UserId, body.UserId);
+        Assert.Equal(UserRoles.Buyer, body.Role);
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie"));
+        Assert.Contains("__Host-refresh=", cookie);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("path=/", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("domain=", cookie, StringComparison.OrdinalIgnoreCase);
+        var credential = cookie.Split(';')[0].Split('=')[1];
+        using (var profile = new HttpRequestMessage(HttpMethod.Get, "/api/buyer/profile"))
+        {
+            profile.Headers.Authorization = new AuthenticationHeaderValue("Bearer", body.AccessToken);
+            using var response = await fixture.Client.SendAsync(profile);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        using (var admin = await GetAdminUserAsync(buyer.UserId, body.AccessToken))
+            Assert.Equal(HttpStatusCode.Forbidden, admin.StatusCode);
+        var token = await GenerateResetTokenAsync(buyer.UserId);
+        using var reset = await ConfirmAsync(buyer.Email, token, NewPassword, NewPassword);
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        using var refresh = await RefreshAsync(credential);
+        Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(buyer.Email, oldPassword));
+        Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(buyer.Email, NewPassword));
+    }
+
+    [Fact]
+    public async Task BuyerLoginRejectsMissingProfileAndGoogleOnlyAccount()
+    {
+        var missing = await fixture.CreateUserAsync(UserRoles.Buyer, password: "OriginalBuyerPassword-2026!");
+        var google = await CreateGoogleOnlyBuyerAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(missing.Email, "OriginalBuyerPassword-2026!"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(google.Email, "ArbitraryPassword-2026!"));
+    }
+
+    [Fact]
     public async Task Api01TokenResetsAdminPasswordAndRevokesPriorCredentials()
     {
         var oldPassword = "OldExamplePassword-2026!";
