@@ -1,4 +1,5 @@
 using System;
+using Ecommerce_Backend.Domain.Entities.Bidding;
 using Ecommerce_Backend.Domain.Entities.Buyer;
 using Ecommerce_Backend.Domain.Entities.Cart;
 using Ecommerce_Backend.Domain.Entities.Chatbot;
@@ -37,6 +38,7 @@ public sealed class ApplicationDbContext
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
+    public DbSet<ReverseBiddingSettingsVersion> ReverseBiddingSettingsVersions => Set<ReverseBiddingSettingsVersion>();
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
     public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();

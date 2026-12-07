@@ -61,6 +61,12 @@ using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Implementations.Buyer;
 using Ecommerce_Backend.Application.Services.Implementations.Chatbot;
 using Ecommerce_Backend.Application.Services.Implementations.Notification;
+using Ecommerce_Backend.Application.DTOs.Bidding;
+using Ecommerce_Backend.Application.Repositories.Implementations.Bidding;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Bidding;
+using Ecommerce_Backend.Application.Services.Implementations.Bidding;
+using Ecommerce_Backend.Application.Services.Interfaces.Bidding;
+using Ecommerce_Backend.Application.Validators.Bidding;
 using Ecommerce_Backend.Application.Services.Implementations.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Admin;
@@ -402,6 +408,9 @@ namespace Ecommerce_Backend
                 builder.Services.AddDataProtection();
                 builder.Services.AddScoped<INotificationQueryService, NotificationQueryService>();
                 builder.Services.AddScoped<INotificationWriteService, NotificationWriteService>();
+                builder.Services.AddScoped<IBiddingSettingsRepository, BiddingSettingsRepository>();
+                builder.Services.AddScoped<IBiddingSettingsService, BiddingSettingsService>();
+                builder.Services.AddScoped<IValidator<UpdateBiddingSettingsRequest>, UpdateBiddingSettingsRequestValidator>();
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.Configure<GoogleAuthOptions>(
                     builder.Configuration.GetSection(GoogleAuthOptions.SectionName));

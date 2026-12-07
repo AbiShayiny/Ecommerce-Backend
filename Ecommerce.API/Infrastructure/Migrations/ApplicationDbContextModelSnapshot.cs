@@ -22,6 +22,99 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.ReverseBiddingSettingsVersion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("AllowExtensions")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("AllowScheduledBidding")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("AwardWindowMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ChangeReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("ChangedByAdminUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("DefaultDurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("EffectiveAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<bool>("EnableDeadlineReminders")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MaximumDurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaximumExtensionMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaximumExtensions")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinimumDurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("PreviousVersionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ReminderBeforeMinutes")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedByAdminUserId");
+
+                    b.HasIndex(new[] { "PreviousVersionId" }, "UX_ReverseBiddingSettingsVersions_PreviousVersionId")
+                        .IsUnique()
+                        .HasFilter("[PreviousVersionId] IS NOT NULL");
+
+                    b.ToTable("ReverseBiddingSettingsVersions", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_ChangeReason", "LEN(LTRIM(RTRIM([ChangeReason]))) > 0");
+
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Durations", "[MinimumDurationMinutes] > 0 AND [MinimumDurationMinutes] <= [DefaultDurationMinutes]\nAND [DefaultDurationMinutes] <= [MaximumDurationMinutes]\nAND [MaximumDurationMinutes] <= 525600\nAND [AwardWindowMinutes] BETWEEN 1 AND 525600");
+
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Extensions", "[MaximumExtensions] BETWEEN 0 AND 1000\nAND [MaximumExtensionMinutes] BETWEEN 0 AND [MaximumDurationMinutes]\nAND ([AllowExtensions] = 0 OR ([MaximumExtensions] > 0 AND [MaximumExtensionMinutes] > 0))");
+
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_History", "([Id] = 1 AND [PreviousVersionId] IS NULL AND [ChangedByAdminUserId] IS NULL)\nOR ([PreviousVersionId] IS NOT NULL AND [PreviousVersionId] < [Id]\n    AND [ChangedByAdminUserId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Reminders", "[ReminderBeforeMinutes] BETWEEN 0 AND 525600\nAND ([EnableDeadlineReminders] = 0 OR\n    ([ReminderBeforeMinutes] > 0 AND [ReminderBeforeMinutes] < [MinimumDurationMinutes]))");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1L,
+                            AllowExtensions = true,
+                            AllowScheduledBidding = true,
+                            AwardWindowMinutes = 2880,
+                            ChangeReason = "Initial system configuration",
+                            DefaultDurationMinutes = 1440,
+                            EffectiveAtUtc = new DateTimeOffset(new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            EnableDeadlineReminders = true,
+                            MaximumDurationMinutes = 10080,
+                            MaximumExtensionMinutes = 1440,
+                            MaximumExtensions = 1,
+                            MinimumDurationMinutes = 60,
+                            ReminderBeforeMinutes = 30
+                        });
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", b =>
                 {
                     b.Property<int>("Id")
@@ -1466,6 +1559,19 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.ReverseBiddingSettingsVersion", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByAdminUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.ReverseBiddingSettingsVersion", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", b =>

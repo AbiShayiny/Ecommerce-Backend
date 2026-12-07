@@ -36,7 +36,7 @@ public sealed class SupplierWorkflowIntegrationTests(SupplierIntegrationFixture 
 
         var appliedMigrations = await fixture.GetAppliedMigrationsAsync();
         Assert.Contains("20261204053038_SupplierDevelopSchemaReconciliation", appliedMigrations);
-        Assert.Equal("20261206102442_AddAssistantMessages", appliedMigrations.Last());
+        Assert.Contains("20261206102442_AddAssistantMessages", appliedMigrations);
 
         await using var connection = new SqlConnection(fixture.GetTestConnectionString());
         await connection.OpenAsync();

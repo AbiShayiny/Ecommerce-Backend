@@ -473,9 +473,8 @@ public sealed class AssistantMessagesIntegrationTests(SupplierIntegrationFixture
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal(26, migrations.Length);
-        Assert.Equal(Api16Migration, migrations[^1]);
-        Assert.Equal(Api16Migration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Contains(Api16Migration, migrations);
+        Assert.Equal(migrations, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
 
@@ -524,7 +523,7 @@ public sealed class AssistantMessagesIntegrationTests(SupplierIntegrationFixture
             await migrator.MigrateAsync();
         }
 
-        Assert.Equal(Api16Migration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(migrations, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
