@@ -305,8 +305,7 @@ namespace Ecommerce_Backend
                 options.User.RequireUniqueEmail = true;
             })
                 .AddRoles<IdentityRole<Guid>>()
-                .AddEntityFrameworkStores<ApplicationDbContext>()
-                .AddSignInManager();
+                .AddEntityFrameworkStores<ApplicationDbContext>();
 
             if (resetAdminPassword)
             {
@@ -330,8 +329,6 @@ namespace Ecommerce_Backend
             }
 
             builder.Services.AddScoped<IdentityRoleSeeder>();
-            builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
-            builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
 
             if (seedRoles)
             {
@@ -345,8 +342,14 @@ namespace Ecommerce_Backend
                     provider.GetRequiredService<AuthSessionService>());
             }
 
-            AddJwtAuthentication(builder.Services, builder.Configuration);
-            builder.Services.AddAuthorization();
+            if (!seedRoles)
+            {
+                identity.AddSignInManager();
+                builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
+                builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
+                AddJwtAuthentication(builder.Services, builder.Configuration);
+                builder.Services.AddAuthorization();
+            }
 
             // Add services to the container.
             builder.Services.AddControllers();
