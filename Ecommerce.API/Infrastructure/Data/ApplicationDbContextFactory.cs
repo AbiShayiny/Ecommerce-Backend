@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace Ecommerce_Backend.Infrastructure.Data;
 
@@ -10,11 +11,14 @@ public sealed class ApplicationDbContextFactory
 {
     public ApplicationDbContext CreateDbContext(string[] args)
     {
-        var configuration = new ConfigurationBuilder()
-            .SetBasePath(Directory.GetCurrentDirectory())
-            .AddJsonFile("appsettings.json", optional: true)
-            .AddJsonFile("appsettings.Development.json", optional: false)
-            .Build();
+        var environmentName = new[]
+            {
+                Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"),
+                Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+            }
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+            ?? Environments.Development;
+        var configuration = BuildConfiguration(Directory.GetCurrentDirectory(), environmentName);
 
         var connectionString =
             configuration.GetConnectionString("EcommerceDatabase");
@@ -31,5 +35,26 @@ public sealed class ApplicationDbContextFactory
         options.UseSqlServer(connectionString);
 
         return new ApplicationDbContext(options.Options);
+    }
+
+    internal static IConfigurationRoot BuildConfiguration(
+        string contentRoot, string environmentName)
+    {
+        var builder = new ConfigurationBuilder()
+            .SetBasePath(contentRoot)
+            .AddJsonFile("appsettings.json", optional: true)
+            .AddJsonFile(
+                $"appsettings.{environmentName}.json",
+                optional: !string.Equals(environmentName, Environments.Development,
+                    StringComparison.OrdinalIgnoreCase));
+
+        if (string.Equals(environmentName, Environments.Development,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            builder.AddUserSecrets<ApplicationDbContextFactory>(optional: true);
+        }
+
+        builder.AddEnvironmentVariables();
+        return builder.Build();
     }
 }

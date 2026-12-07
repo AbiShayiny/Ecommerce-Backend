@@ -268,7 +268,7 @@ namespace Ecommerce_Backend
                 string.Equals(segments[6], "moderation-status", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static WebApplication BuildApplication(
+        internal static WebApplication BuildApplication(
             string[] args, bool seedRoles, bool resetAdminPassword = false)
         {
             var builder = WebApplication.CreateBuilder(args);
@@ -338,12 +338,12 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IdentityAdminSeeder>();
             }
 
-            if (!seedRoles || resetAdminPassword)
-            {
-                builder.Services.AddScoped<AuthSessionService>();
-                builder.Services.AddScoped<IAuthSessionService>(provider =>
-                    provider.GetRequiredService<AuthSessionService>());
-            }
+            // JwtAccountStateEvents is registered by AddJwtAuthentication in every
+            // host mode, so its session dependency must also be available during
+            // provisioning-mode service validation.
+            builder.Services.AddScoped<AuthSessionService>();
+            builder.Services.AddScoped<IAuthSessionService>(provider =>
+                provider.GetRequiredService<AuthSessionService>());
 
             AddJwtAuthentication(builder.Services, builder.Configuration);
             builder.Services.AddAuthorization();
