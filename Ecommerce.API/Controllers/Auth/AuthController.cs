@@ -367,7 +367,8 @@ public sealed class AuthController(
             BuyerRegistrationStatus.DuplicateEmail => Problem(
                 title: "A user with this email address already exists.",
                 statusCode: StatusCodes.Status409Conflict),
-            BuyerRegistrationStatus.InvalidRequest => InvalidBuyerRegistrationProblem()
+            BuyerRegistrationStatus.InvalidRequest => InvalidBuyerRegistrationProblem(),
+            _ => throw new InvalidOperationException("Buyer registration returned an unexpected status.")
         };
     }
 

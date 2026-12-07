@@ -3,6 +3,7 @@ using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +72,46 @@ public sealed class MergedRouteIntegrationTests
             $"/api/assistant/conversations/{Guid.NewGuid():D}");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousAssistantHistory.StatusCode);
         Assert.True(anonymousAssistantHistory.Headers.CacheControl?.NoStore);
+
+        const string allowedFrontendOrigin = "https://frontend.integration.test";
+        var corsPolicyProvider = factory.Services.GetRequiredService<ICorsPolicyProvider>();
+        var defaultCorsPolicy = await corsPolicyProvider.GetPolicyAsync(new DefaultHttpContext(), policyName: null);
+        Assert.NotNull(defaultCorsPolicy);
+        Assert.Contains(allowedFrontendOrigin, defaultCorsPolicy.Origins);
+        using var authPreflightRequest = new HttpRequestMessage(HttpMethod.Options, "/api/auth/login");
+        authPreflightRequest.Headers.Add("Origin", allowedFrontendOrigin);
+        authPreflightRequest.Headers.Add("Access-Control-Request-Method", "POST");
+        authPreflightRequest.Headers.Add("Access-Control-Request-Headers",
+            "authorization,content-type,x-csrf-protection,if-match,idempotency-key");
+        using var authPreflight = await client.SendAsync(authPreflightRequest);
+        Assert.Equal(HttpStatusCode.NoContent, authPreflight.StatusCode);
+        Assert.True(authPreflight.Headers.TryGetValues("Access-Control-Allow-Origin", out var authCorsOrigins),
+            $"Expected CORS headers; received {string.Join("; ", authPreflight.Headers.Select(header => $"{header.Key}={string.Join(",", header.Value)}"))}.");
+        Assert.Equal(allowedFrontendOrigin, Assert.Single(authCorsOrigins));
+        Assert.Equal("true", Assert.Single(authPreflight.Headers.GetValues("Access-Control-Allow-Credentials")));
+        Assert.Contains("POST", string.Join(",", authPreflight.Headers.GetValues("Access-Control-Allow-Methods")),
+            StringComparison.OrdinalIgnoreCase);
+        var allowedHeaders = string.Join(",", authPreflight.Headers.GetValues("Access-Control-Allow-Headers"));
+        Assert.Contains("authorization", allowedHeaders, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("content-type", allowedHeaders, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("x-csrf-protection", allowedHeaders, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("if-match", allowedHeaders, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("idempotency-key", allowedHeaders, StringComparison.OrdinalIgnoreCase);
+
+        using var assistantRequest = new HttpRequestMessage(
+            HttpMethod.Get, $"/api/assistant/conversations/{Guid.NewGuid():D}");
+        assistantRequest.Headers.Add("Origin", allowedFrontendOrigin);
+        using var assistantResponse = await client.SendAsync(assistantRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, assistantResponse.StatusCode);
+        Assert.Equal(allowedFrontendOrigin, Assert.Single(assistantResponse.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.Equal("true", Assert.Single(assistantResponse.Headers.GetValues("Access-Control-Allow-Credentials")));
+
+        using var deniedPreflightRequest = new HttpRequestMessage(HttpMethod.Options, "/api/auth/login");
+        deniedPreflightRequest.Headers.Add("Origin", "https://untrusted.integration.test");
+        deniedPreflightRequest.Headers.Add("Access-Control-Request-Method", "POST");
+        deniedPreflightRequest.Headers.Add("Access-Control-Request-Headers", "content-type");
+        using var deniedPreflight = await client.SendAsync(deniedPreflightRequest);
+        Assert.False(deniedPreflight.Headers.Contains("Access-Control-Allow-Origin"));
 
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
@@ -164,6 +205,7 @@ public sealed class MergedRouteIntegrationTests
                     ["Jwt:Issuer"] = "route-metadata-tests",
                     ["Jwt:Audience"] = "route-metadata-client",
                     ["Jwt:SigningKey"] = _signingKey,
+                    ["Cors:AllowedOrigins:0"] = "https://frontend.integration.test",
                     ["SupplierIdentityDocumentStorage:RootPath"] = _storageRoot,
                     ["GoogleAuth:AllowedOrigin"] = "https://route-metadata.test",
                     ["AuthSession:AllowedOrigin"] = "https://route-metadata.test",
@@ -191,6 +233,7 @@ public sealed class MergedRouteIntegrationTests
                 ["Jwt__Issuer"] = "route-metadata-tests",
                 ["Jwt__Audience"] = "route-metadata-client",
                 ["Jwt__SigningKey"] = _signingKey,
+                ["Cors__AllowedOrigins__0"] = "https://frontend.integration.test",
                 ["SupplierIdentityDocumentStorage__RootPath"] = _storageRoot,
                 ["GoogleAuth__AllowedOrigin"] = "https://route-metadata.test",
                 ["AuthSession__AllowedOrigin"] = "https://route-metadata.test"

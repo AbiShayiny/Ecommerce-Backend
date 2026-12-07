@@ -351,15 +351,28 @@ namespace Ecommerce_Backend
             // Add services to the container.
             builder.Services.AddControllers();
 
-            var supplierCorsOrigins =
+            var allowedCorsOrigins =
                 builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
             builder.Services.AddCors(options =>
             {
+                options.AddDefaultPolicy(policy =>
+                {
+                    if (allowedCorsOrigins.Length > 0)
+                    {
+                        policy.WithOrigins(allowedCorsOrigins);
+                    }
+
+                    policy.WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
+                        .WithHeaders("Authorization", "Content-Type", "X-CSRF-Protection",
+                            "If-Match", "Idempotency-Key")
+                        .WithExposedHeaders("ETag")
+                        .AllowCredentials();
+                });
                 options.AddPolicy(SupplierProfileController.CorsPolicyName, policy =>
                 {
-                    if (supplierCorsOrigins.Length > 0)
+                    if (allowedCorsOrigins.Length > 0)
                     {
-                        policy.WithOrigins(supplierCorsOrigins);
+                        policy.WithOrigins(allowedCorsOrigins);
                     }
 
                     policy.WithMethods("GET", "PUT")
@@ -368,9 +381,9 @@ namespace Ecommerce_Backend
                 });
                 options.AddPolicy(AdminSupplierDocumentReviewCorsPolicy.Name, policy =>
                 {
-                    if (supplierCorsOrigins.Length > 0)
+                    if (allowedCorsOrigins.Length > 0)
                     {
-                        policy.WithOrigins(supplierCorsOrigins);
+                        policy.WithOrigins(allowedCorsOrigins);
                     }
 
                     policy.WithMethods("GET")
