@@ -39,6 +39,8 @@ public sealed class ApplicationDbContext
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
     public DbSet<ReverseBiddingSettingsVersion> ReverseBiddingSettingsVersions => Set<ReverseBiddingSettingsVersion>();
+    public DbSet<BiddingRequest> BiddingRequests => Set<BiddingRequest>();
+    public DbSet<BiddingRequestItem> BiddingRequestItems => Set<BiddingRequestItem>();
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
     public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();

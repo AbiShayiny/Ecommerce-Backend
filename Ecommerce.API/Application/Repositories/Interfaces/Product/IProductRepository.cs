@@ -31,6 +31,10 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             int[] eligibleCategoryIds,
             CancellationToken cancellationToken);
 
+        /// <summary>Returns product-to-category mappings for publicly visible reference products.</summary>
+        Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
+            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken);
+
         /// <summary>
         /// Returns only the database-owned storage key for one Approved image attached to a
         /// Product that satisfies the public catalogue visibility predicate.

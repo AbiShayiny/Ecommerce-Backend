@@ -22,7 +22,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeSeventySevenDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeEightySevenDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -128,7 +128,19 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(77, routes.Length);
+        Assert.Equal(87, routes.Length);
+        const string requests = "api/buyer/bidding/requests";
+        var biddingRoutes = routes.Where(route => route.Pattern.TrimStart('/').StartsWith(requests, StringComparison.Ordinal))
+            .Select(route => (route.Method, Pattern: route.Pattern.TrimStart('/')))
+            .ToArray();
+        Assert.Equal(7, biddingRoutes.Length);
+        Assert.Contains(("POST", requests), biddingRoutes);
+        Assert.Contains(("GET", requests), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id:long}"), biddingRoutes);
+        Assert.Contains(("PUT", requests + "/{id:long}"), biddingRoutes);
+        Assert.Contains(("DELETE", requests + "/{id:long}"), biddingRoutes);
+        Assert.Contains(("POST", requests + "/{id:long}/publish"), biddingRoutes);
+        Assert.Contains(("POST", requests + "/{id:long}/cancel"), biddingRoutes);
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/assistant/conversations", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)

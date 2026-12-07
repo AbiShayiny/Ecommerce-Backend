@@ -120,6 +120,13 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .SingleOrDefaultAsync(cancellationToken);
         }
 
+        public Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
+            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken) =>
+            PubliclyVisibleProducts(eligibleCategoryIds)
+                .Where(product => EF.Constant(productIds).Contains(product.Id))
+                .Select(product => new { product.Id, product.CategoryId })
+                .ToDictionaryAsync(product => product.Id, product => product.CategoryId, cancellationToken);
+
         public Task<string?> GetPublicImageStorageKeyAsync(
             int productId,
             int imageId,

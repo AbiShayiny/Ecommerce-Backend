@@ -27,14 +27,16 @@ public sealed class BiddingSettingsIntegrationTests(SupplierIntegrationFixture f
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var migrations = await fixture.GetAppliedMigrationsAsync();
-        Assert.EndsWith("_AddReverseBiddingSettings", migrations[^1]);
-        Assert.Equal("20261206102442_AddAssistantMessages", migrations[^2]);
+        var settingsIndex = Array.FindIndex(migrations.ToArray(),
+            migration => migration.EndsWith("_AddReverseBiddingSettings", StringComparison.Ordinal));
+        Assert.True(settingsIndex > 0);
+        Assert.Equal("20261206102442_AddAssistantMessages", migrations[settingsIndex - 1]);
         Assert.False(db.Database.HasPendingModelChanges());
 
         var migrator = db.GetService<IMigrator>();
         try
         {
-            await migrator.MigrateAsync(migrations[^2]);
+            await migrator.MigrateAsync(migrations[settingsIndex - 1]);
             Assert.True(await db.Users.AsNoTracking().AnyAsync(user => user.Id == fixture.AdminUserId));
             Assert.Null(await db.Database.SqlQueryRaw<int?>(
                 "SELECT OBJECT_ID(N'dbo.ReverseBiddingSettingsVersions') AS [Value]").SingleAsync());

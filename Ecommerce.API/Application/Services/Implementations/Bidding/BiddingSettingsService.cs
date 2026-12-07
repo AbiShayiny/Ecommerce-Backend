@@ -8,16 +8,19 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Bidding;
 public sealed class BiddingSettingsService(IBiddingSettingsRepository repository, TimeProvider clock)
     : IBiddingSettingsService
 {
+    public Task<ReverseBiddingSettingsVersion> GetCurrentVersionAsync(CancellationToken cancellationToken) =>
+        repository.GetCurrentAsync(cancellationToken);
+
     public async Task<AdminBiddingSettingsResponse> GetAdminSettingsAsync(CancellationToken cancellationToken) =>
-        ToAdminResponse(await repository.GetCurrentAsync(cancellationToken));
+        ToAdminResponse(await GetCurrentVersionAsync(cancellationToken));
 
     public async Task<BiddingSettingsResponse> GetBuyerSettingsAsync(CancellationToken cancellationToken) =>
-        ToBuyerResponse(await repository.GetCurrentAsync(cancellationToken));
+        ToBuyerResponse(await GetCurrentVersionAsync(cancellationToken));
 
     public async Task<AdminBiddingSettingsResponse?> UpdateAsync(
         Guid adminUserId, UpdateBiddingSettingsRequest request, CancellationToken cancellationToken)
     {
-        var current = await repository.GetCurrentAsync(cancellationToken);
+        var current = await GetCurrentVersionAsync(cancellationToken);
         if (current.Id != request.ExpectedCurrentVersionId)
         {
             return null;

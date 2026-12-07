@@ -410,6 +410,8 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<INotificationWriteService, NotificationWriteService>();
                 builder.Services.AddScoped<IBiddingSettingsRepository, BiddingSettingsRepository>();
                 builder.Services.AddScoped<IBiddingSettingsService, BiddingSettingsService>();
+                builder.Services.AddScoped<IBiddingRequestRepository, BiddingRequestRepository>();
+                builder.Services.AddScoped<IBiddingRequestService, BiddingRequestService>();
                 builder.Services.AddScoped<IValidator<UpdateBiddingSettingsRequest>, UpdateBiddingSettingsRequestValidator>();
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.Configure<GoogleAuthOptions>(
