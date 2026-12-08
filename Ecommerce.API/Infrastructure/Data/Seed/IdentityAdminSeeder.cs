@@ -14,8 +14,8 @@ public sealed class IdentityAdminSeeder(
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole<Guid>> roleManager)
 {
-    internal const int MinPasswordLength = 15;
-    internal const int MaxPasswordLength = 128;
+    internal const int MinPasswordLength = PasswordPolicy.MinimumLength;
+    internal const int MaxPasswordLength = PasswordPolicy.MaximumLength;
 
     public async Task<bool> SeedAsync(
         string email,
@@ -37,7 +37,7 @@ public sealed class IdentityAdminSeeder(
         if (password.Length is < MinPasswordLength or > MaxPasswordLength)
         {
             throw new ArgumentException(
-                "Enter a password of 15 to 128 characters.", nameof(password));
+                $"Enter a password of {MinPasswordLength} to {MaxPasswordLength} characters.", nameof(password));
         }
 
         await using var transaction =

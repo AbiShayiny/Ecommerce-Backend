@@ -29,6 +29,21 @@ public sealed class SupplierWorkflowIntegrationTests(SupplierIntegrationFixture 
     private const string SupplierPassword = "SupplierIntegrationPassword-LocalDB-2026!";
 
     [Fact]
+    public async Task SupplierRegistrationAcceptsEightCharacterPassword()
+    {
+        var email = NewEmail("password-boundary");
+        var password = new string('x', 8);
+        using var content = CreateRegistrationForm(email, NewBusinessNumber(), fixture.RegistrationCategoryId, password: password);
+        using var response = await fixture.Client.PostAsync("/api/supplier/register", content);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByEmailAsync(email);
+        Assert.NotNull(user);
+        Assert.True(await users.CheckPasswordAsync(user, password));
+    }
+
+    [Fact]
     public async Task DisposableDatabaseHasExpectedMigrationsAndSqlServerSchema()
     {
         Assert.StartsWith("EcommerceSupplierIntegration_", fixture.DatabaseName, StringComparison.Ordinal);
@@ -626,7 +641,7 @@ public sealed class SupplierWorkflowIntegrationTests(SupplierIntegrationFixture 
         string businessNumber,
         int categoryId,
         string businessName = "Synthetic Supplier Business",
-        byte[]? frontImage = null)
+        byte[]? frontImage = null, string? password = null)
     {
         var content = new MultipartFormDataContent();
         Add(content, "BusinessName", businessName);
@@ -643,8 +658,8 @@ public sealed class SupplierWorkflowIntegrationTests(SupplierIntegrationFixture 
         Add(content, "ResidentialAddress", "2 Synthetic Test Street");
         Add(content, "NICNumber", "199001234567");
         Add(content, "MobileNumber", "0770000000");
-        Add(content, "Password", SupplierPassword);
-        Add(content, "ConfirmPassword", SupplierPassword);
+        Add(content, "Password", password ?? SupplierPassword);
+        Add(content, "ConfirmPassword", password ?? SupplierPassword);
         Add(content, "CategoryIds", categoryId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         AddFile(content, "NicFrontDocument", frontImage ?? CreateImage(SKEncodedImageFormat.Jpeg), "front.jpg", "image/jpeg");
         AddFile(content, "NicBackDocument", CreateImage(SKEncodedImageFormat.Png), "back.png", "image/png");

@@ -8,7 +8,7 @@ public sealed class PasswordResetConfirmRequestValidator : AbstractValidator<Pas
 {
     public const int MaximumEmailLength = 256;
     public const int MaximumTokenLength = 4096;
-    public const int MaximumPasswordLength = 128;
+    public const int MaximumPasswordLength = Ecommerce_Backend.Domain.Constants.PasswordPolicy.MaximumLength;
 
     public PasswordResetConfirmRequestValidator()
     {
@@ -34,6 +34,8 @@ public sealed class PasswordResetConfirmRequestValidator : AbstractValidator<Pas
             .Cascade(CascadeMode.Stop)
             .NotEmpty()
             .WithMessage("New password is required.")
+            .MinimumLength(Ecommerce_Backend.Domain.Constants.PasswordPolicy.MinimumLength)
+            .WithMessage($"New password must be at least {Ecommerce_Backend.Domain.Constants.PasswordPolicy.MinimumLength} characters.")
             .MaximumLength(MaximumPasswordLength)
             .WithMessage($"New password must not exceed {MaximumPasswordLength} characters.");
 
