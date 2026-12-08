@@ -111,7 +111,7 @@ public sealed class BuyerRegistrationService(
             string.IsNullOrWhiteSpace(request.MobileNumber) || request.MobileNumber.Trim().Length > 32 ||
             string.IsNullOrWhiteSpace(request.Address) || request.Address.Trim().Length > 500 ||
             string.IsNullOrWhiteSpace(request.District) || request.District.Trim().Length > 100 ||
-            string.IsNullOrEmpty(request.Password) || request.Password.Length is < 15 or > 128 ||
+            string.IsNullOrEmpty(request.Password) || request.Password.Length is < Ecommerce_Backend.Domain.Constants.PasswordPolicy.MinimumLength or > Ecommerce_Backend.Domain.Constants.PasswordPolicy.MaximumLength ||
             !string.Equals(request.Password, request.ConfirmPassword, StringComparison.Ordinal))
         {
             return false;

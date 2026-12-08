@@ -291,7 +291,7 @@ namespace Ecommerce_Backend
 
             var identity = builder.Services.AddIdentityCore<ApplicationUser>(options =>
             {
-                options.Password.RequiredLength = 15;
+                options.Password.RequiredLength = Ecommerce_Backend.Domain.Constants.PasswordPolicy.MinimumLength;
                 options.Password.RequiredUniqueChars = 1;
                 options.Password.RequireDigit = false;
                 options.Password.RequireLowercase = false;

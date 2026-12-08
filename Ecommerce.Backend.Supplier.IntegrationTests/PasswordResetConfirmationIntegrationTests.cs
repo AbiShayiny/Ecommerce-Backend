@@ -30,6 +30,27 @@ public sealed class PasswordResetConfirmationIntegrationTests(SupplierIntegratio
 {
     private const string NewPassword = "NewExamplePassword-2026!";
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    [InlineData(15, true)]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public async Task ResetConfirmationEnforcesPasswordBoundaries(int length, bool accepted)
+    {
+        var account = await CreateBuyerAsync();
+        var token = await GenerateResetTokenAsync(account.UserId);
+        var password = new string('x', length);
+        using var response = await ConfirmAsync(account.Email, token, password, password);
+        Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByIdAsync(account.UserId.ToString("D"));
+        Assert.NotNull(user);
+        Assert.True(await users.CheckPasswordAsync(user, accepted ? password : "OriginalBuyerPassword-2026!"));
+    }
+
     [Fact]
     public async Task BuyerPasswordLoginSessionIsRevokedByPasswordReset()
     {
@@ -234,7 +255,7 @@ public sealed class PasswordResetConfirmationIntegrationTests(SupplierIntegratio
         {
             Assert.Equal(HttpStatusCode.BadRequest, weakPassword.StatusCode);
             var body = await weakPassword.Content.ReadAsStringAsync();
-            Assert.Contains("password requirements", body, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("New password must be at least 8 characters", body, StringComparison.Ordinal);
         }
 
         await using var scope = fixture.Services.CreateAsyncScope();
