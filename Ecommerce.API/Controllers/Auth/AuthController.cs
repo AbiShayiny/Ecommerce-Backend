@@ -26,9 +26,7 @@ public sealed class AuthController(
     internal const string LogoutRateLimitPolicy = "Logout";
     internal const string GoogleChallengeCookieName = "__Host-google-challenge";
     private const string AllowedOriginKey = "GoogleAuth:AllowedOrigin";
-    private const string AuthSessionAllowedOriginKey = "AuthSession:AllowedOrigin";
-    private const string CsrfHeaderName = "X-CSRF-Protection";
-    private const string RefreshCookieName = "__Host-refresh";
+    private const string RefreshCookieName = AuthSessionHttpPolicy.RefreshCookieName;
 
     [AllowAnonymous]
     [HttpPost("password-reset")]
@@ -146,6 +144,7 @@ public sealed class AuthController(
         }
     }
 
+    /// <summary>Signs in an eligible Admin, Supplier, or password-bearing Buyer.</summary>
     [AllowAnonymous]
     [HttpPost("login")]
     [EnableRateLimiting(PasswordLoginRateLimitPolicy)]
@@ -374,8 +373,7 @@ public sealed class AuthController(
 
     private void WriteRefreshCookie(string refreshCredential, DateTimeOffset expiresAtUtc)
     {
-        Response.Cookies.Append(
-            RefreshCookieName, refreshCredential, CreateRefreshCookieOptions(expiresAtUtc));
+        AuthSessionHttpPolicy.WriteRefreshCookie(Response, refreshCredential, expiresAtUtc);
     }
 
     private ActionResult<RegistrationResponse> InvalidBuyerRegistrationProblem()
@@ -388,21 +386,9 @@ public sealed class AuthController(
     }
 
     private static CookieOptions CreateRefreshCookieOptions(DateTimeOffset? expiresAtUtc = null) =>
-        new()
-        {
-            Secure = true,
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            Path = "/",
-            Expires = expiresAtUtc
-        };
+        AuthSessionHttpPolicy.CreateRefreshCookieOptions(expiresAtUtc);
 
-    private bool IsTrustedSessionRequest()
-    {
-        var csrf = Request.Headers[CsrfHeaderName];
-        return csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
-            HasAllowedOrigin(AuthSessionAllowedOriginKey);
-    }
+    private bool IsTrustedSessionRequest() => AuthSessionHttpPolicy.IsTrustedRequest(Request, configuration);
 
     private bool HasAllowedOrigin(string configurationKey)
     {

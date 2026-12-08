@@ -11,4 +11,6 @@ public enum SupplierLoginOutcome
 public sealed record SupplierLoginResult(
     SupplierLoginOutcome Outcome,
     LoginResponse? LoginResponse = null,
-    string? RejectionReason = null);
+    string? RejectionReason = null,
+    string? RefreshCredential = null,
+    DateTimeOffset? RefreshExpiresAtUtc = null);

@@ -140,8 +140,11 @@ public sealed class SupplierReapplicationIntegrationTests(SupplierIntegrationFix
                 await storage.InspectAsync(oldFrontKey, default));
         }
 
-        using var login = await fixture.Client.PostAsJsonAsync("/api/supplier/login",
-            new LoginRequest { Email = account.Email, Password = account.Password });
+        using var loginRequest = new HttpRequestMessage(HttpMethod.Post, "/api/supplier/login");
+        loginRequest.Headers.Add("Origin", "https://integration.test");
+        loginRequest.Headers.Add("X-CSRF-Protection", "1");
+        loginRequest.Content = JsonContent.Create(new LoginRequest { Email = account.Email, Password = account.Password });
+        using var login = await fixture.Client.SendAsync(loginRequest);
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
         var loginBody = await login.Content.ReadAsStringAsync();
         Assert.Contains("pending", loginBody, StringComparison.OrdinalIgnoreCase);

@@ -1,4 +1,5 @@
 using Ecommerce_Backend.Application.DTOs.Auth;
+using Ecommerce_Backend.Controllers.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,8 @@ namespace Ecommerce_Backend.Controllers.Supplier;
 [Route("api/supplier")]
 public sealed class SupplierAuthController(
     ISupplierLoginService supplierLoginService,
-    ILogger<SupplierAuthController> logger) : ControllerBase
+    ILogger<SupplierAuthController> logger,
+    IConfiguration configuration) : ControllerBase
 {
     internal const string SupplierPasswordLoginRateLimitPolicy = "SupplierPasswordLogin";
 
@@ -33,6 +35,11 @@ public sealed class SupplierAuthController(
             return BadRequest();
         }
 
+        if (!AuthSessionHttpPolicy.IsTrustedRequest(Request, configuration))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         SupplierLoginResult result;
         try
         {
@@ -53,10 +60,15 @@ public sealed class SupplierAuthController(
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
+        if (result.Outcome == SupplierLoginOutcome.Authenticated && result.LoginResponse is not null &&
+            !string.IsNullOrWhiteSpace(result.RefreshCredential) && result.RefreshExpiresAtUtc is { } expires && expires != default)
+        {
+            AuthSessionHttpPolicy.WriteRefreshCookie(Response, result.RefreshCredential, expires);
+            return Ok(result.LoginResponse);
+        }
+
         return result.Outcome switch
         {
-            SupplierLoginOutcome.Authenticated when result.LoginResponse is not null
-                => Ok(result.LoginResponse),
             SupplierLoginOutcome.Pending
                 => StatusCode(StatusCodes.Status403Forbidden,
                     new SupplierLoginPendingResponse("Supplier account is pending approval.")),

@@ -16,6 +16,43 @@ namespace Ecommerce.Backend.Supplier.Tests.Unit;
 public sealed class PasswordLoginServiceTests
 {
     [Fact]
+    public async Task BuyerLoginUsesIdentityAndIssuesBuyerSessionToken()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "buyer@example.test", IsActive = true, SecurityStamp = Guid.NewGuid().ToString("N") };
+        var manager = new FakeUserManager { User = user, Roles = [UserRoles.Buyer] };
+        var signIn = new FakeSignInManager(manager);
+        var sessions = new FakeAuthSessionService();
+        var result = await new PasswordLoginService(manager, signIn, new RealJwtTokenService(), sessions)
+            .LoginAsync(new LoginRequest { Email = user.Email, Password = "valid-password" });
+        Assert.NotNull(result);
+        Assert.Equal(user.Id, result.Response.UserId);
+        Assert.Equal(UserRoles.Buyer, result.Response.Role);
+        Assert.Equal(UserRoles.Buyer, new JwtSecurityTokenHandler().ReadJwtToken(result.Response.AccessToken).Claims.Single(c => c.Type == "role").Value);
+        Assert.Equal(1, signIn.PasswordCheckCalls);
+        Assert.True(signIn.LockoutOnFailure);
+        Assert.Equal(1, sessions.CreateSessionCalls);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("inactive")]
+    [InlineData("locked")]
+    [InlineData("password")]
+    [InlineData("multiple")]
+    [InlineData("unsupported")]
+    [InlineData("session")]
+    public async Task BuyerLoginRejectsIneligibleAccounts(string condition)
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "buyer@example.test", IsActive = condition != "inactive", SecurityStamp = Guid.NewGuid().ToString("N") };
+        var manager = new FakeUserManager { User = condition == "unknown" ? null : user, IsLockedOut = condition == "locked", Roles = condition switch { "multiple" => [UserRoles.Buyer, UserRoles.Admin], "unsupported" => ["Other"], _ => [UserRoles.Buyer] } };
+        var signIn = new FakeSignInManager(manager) { PasswordResult = condition == "password" ? SignInResult.Failed : SignInResult.Success };
+        var sessions = new FakeAuthSessionService { RejectSessionCreation = condition == "session" };
+        var result = await new PasswordLoginService(manager, signIn, new RealJwtTokenService(), sessions)
+            .LoginAsync(new LoginRequest { Email = user.Email, Password = "test-password" });
+        Assert.Null(result);
+        Assert.Equal(condition == "session" ? 1 : 0, sessions.CreateSessionCalls);
+    }
+    [Fact]
     public async Task AdminLoginStillIssuesAdminRoleToken()
     {
         var user = new ApplicationUser
