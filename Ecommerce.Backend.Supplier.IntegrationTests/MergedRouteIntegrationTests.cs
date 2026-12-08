@@ -128,12 +128,14 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(87, routes.Length);
+        Assert.Equal(88, routes.Length);
         const string requests = "api/buyer/bidding/requests";
         var biddingRoutes = routes.Where(route => route.Pattern.TrimStart('/').StartsWith(requests, StringComparison.Ordinal))
             .Select(route => (route.Method, Pattern: route.Pattern.TrimStart('/')))
             .ToArray();
         Assert.Equal(7, biddingRoutes.Length);
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/opportunities", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(("POST", requests), biddingRoutes);
         Assert.Contains(("GET", requests), biddingRoutes);
         Assert.Contains(("GET", requests + "/{id:long}"), biddingRoutes);
