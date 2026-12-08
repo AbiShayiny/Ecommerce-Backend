@@ -52,6 +52,46 @@ public sealed class SupplierBiddingOpportunityTests
     }
 
     [Fact]
+    public async Task DetailServiceCapturesUtcAndForwardsAuthenticatedIdentityAndId()
+    {
+        var now = new DateTimeOffset(2026, 12, 8, 12, 30, 0, TimeSpan.FromHours(5.5));
+        var repository = new RecordingRepository();
+        var service = new SupplierBiddingOpportunityService(repository, new FixedTimeProvider(now));
+        var userId = Guid.NewGuid();
+
+        await service.GetByIdAsync(userId, 42, CancellationToken.None);
+
+        Assert.Equal(userId, repository.UserId);
+        Assert.Equal((long?)42, repository.OpportunityId);
+        Assert.Equal(now.ToUniversalTime(), repository.DetailNowUtc);
+    }
+
+    [Fact]
+    public async Task DetailServiceRejectsEmptyIdentityAndInvalidIdsBeforeRepository()
+    {
+        var repository = new RecordingRepository();
+        var service = new SupplierBiddingOpportunityService(repository, new FixedTimeProvider(DateTimeOffset.UtcNow));
+
+        Assert.Null(await service.GetByIdAsync(Guid.Empty, 42, CancellationToken.None));
+        Assert.Null(await service.GetByIdAsync(Guid.NewGuid(), 0, CancellationToken.None));
+        Assert.Null(repository.UserId);
+        Assert.Null(repository.OpportunityId);
+    }
+
+    [Fact]
+    public void DetailResponseContainsOnlyApprovedFields()
+    {
+        var response = new SupplierBiddingOpportunityDetailResponse(
+            42, BiddingRequestStatus.Open, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1),
+            [new SupplierBiddingOpportunityItemResponse(9, 3, "Electronics", 2)]);
+        var json = JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        foreach (var field in new[] { "id", "status", "startAtUtc", "endAtUtc", "categoryId", "categoryName", "quantity" })
+            Assert.Contains($"\"{field}\"", json, StringComparison.Ordinal);
+        foreach (var field in new[] { "buyerId", "buyerUserId", "email", "phone", "targetBudget", "deliveryLocation", "title", "productName", "specifications", "referenceProductId", "supplierId", "rowVersion" })
+            Assert.DoesNotContain($"\"{field}\"", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task EmptyPrincipalIdentityDoesNotReachTheRepository()
     {
         var repository = new RecordingRepository();
@@ -87,6 +127,8 @@ public sealed class SupplierBiddingOpportunityTests
         public Guid? UserId { get; private set; }
         public SupplierBiddingOpportunityQuery? Query { get; private set; }
         public DateTimeOffset? NowUtc { get; private set; }
+        public long? OpportunityId { get; private set; }
+        public DateTimeOffset? DetailNowUtc { get; private set; }
 
         public Task<SupplierBiddingOpportunityPage?> ListAsync(
             Guid applicationUserId, SupplierBiddingOpportunityQuery query,
@@ -96,6 +138,16 @@ public sealed class SupplierBiddingOpportunityTests
             Query = query;
             NowUtc = nowUtc;
             return Task.FromResult<SupplierBiddingOpportunityPage?>(null);
+        }
+
+        public Task<SupplierBiddingOpportunityDetailResponse?> GetByIdAsync(
+            Guid applicationUserId, long opportunityId,
+            DateTimeOffset nowUtc, CancellationToken cancellationToken)
+        {
+            UserId = applicationUserId;
+            OpportunityId = opportunityId;
+            DetailNowUtc = nowUtc;
+            return Task.FromResult<SupplierBiddingOpportunityDetailResponse?>(null);
         }
     }
 

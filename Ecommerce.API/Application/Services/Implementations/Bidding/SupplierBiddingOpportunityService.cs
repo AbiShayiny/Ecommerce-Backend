@@ -20,4 +20,16 @@ public sealed class SupplierBiddingOpportunityService(
         return repository.ListAsync(
             applicationUserId, query, clock.GetUtcNow().ToUniversalTime(), cancellationToken);
     }
+
+    public Task<SupplierBiddingOpportunityDetailResponse?> GetByIdAsync(
+        Guid applicationUserId, long opportunityId, CancellationToken cancellationToken)
+    {
+        if (applicationUserId == Guid.Empty || opportunityId <= 0)
+        {
+            return Task.FromResult<SupplierBiddingOpportunityDetailResponse?>(null);
+        }
+
+        return repository.GetByIdAsync(
+            applicationUserId, opportunityId, clock.GetUtcNow().ToUniversalTime(), cancellationToken);
+    }
 }

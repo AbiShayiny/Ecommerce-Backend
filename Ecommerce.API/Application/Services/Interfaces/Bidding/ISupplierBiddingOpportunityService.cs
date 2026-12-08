@@ -7,4 +7,8 @@ public interface ISupplierBiddingOpportunityService
     Task<SupplierBiddingOpportunityPage?> ListAsync(
         Guid applicationUserId, SupplierBiddingOpportunityQuery query,
         CancellationToken cancellationToken);
+
+    Task<SupplierBiddingOpportunityDetailResponse?> GetByIdAsync(
+        Guid applicationUserId, long opportunityId,
+        CancellationToken cancellationToken);
 }

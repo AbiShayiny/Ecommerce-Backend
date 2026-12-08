@@ -14,6 +14,29 @@ namespace Ecommerce_Backend.Controllers.Supplier;
 public sealed class SupplierBiddingOpportunitiesController(
     ISupplierBiddingOpportunityService opportunities) : ControllerBase
 {
+    [HttpGet("{id:long}")]
+    [ProducesResponseType<SupplierBiddingOpportunityDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SupplierBiddingOpportunityDetailResponse>> GetById(
+        long id, CancellationToken cancellationToken)
+    {
+        var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
+        if (account is null || account.UserId == Guid.Empty)
+        {
+            return Challenge();
+        }
+
+        if (id <= 0)
+        {
+            return NotFound();
+        }
+
+        var result = await opportunities.GetByIdAsync(account.UserId, id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
     [HttpGet]
     [ProducesResponseType<SupplierBiddingOpportunityPage>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

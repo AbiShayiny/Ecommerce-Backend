@@ -20,41 +20,19 @@ public sealed class SupplierBiddingOpportunityRepository(ApplicationDbContext db
         await using var transaction = await db.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, cancellationToken);
 
-        var supplierId = await db.Suppliers.AsNoTracking()
-            .Where(supplier => supplier.ApplicationUserId == applicationUserId &&
-                supplier.ApprovalStatus == SupplierApprovalStatus.Approved &&
-                supplier.ApplicationUser.IsActive)
-            .Select(supplier => (int?)supplier.Id)
-            .SingleOrDefaultAsync(cancellationToken);
-
+        var supplierId = await FindApprovedActiveSupplierIdAsync(applicationUserId, cancellationToken);
         if (supplierId is null)
         {
             return null;
         }
 
-        var selectedCategoryIds = db.Set<SupplierCategory>().AsNoTracking()
-            .Where(selection => selection.SupplierId == supplierId.Value)
-            .Select(selection => selection.CategoryId);
-        var eligibleCategoryIds = db.Set<CategoryEntity>().AsNoTracking()
-            .Where(category => selectedCategoryIds.Contains(category.Id) &&
-                category.ParentId != null && category.IsActive &&
-                category.ParentCategory != null && category.ParentCategory.IsActive &&
-                category.ParentCategory.ParentId != null &&
-                category.ParentCategory.ParentCategory != null &&
-                category.ParentCategory.ParentCategory.IsActive &&
-                category.ParentCategory.ParentCategory.ParentId == null &&
-                category.ParentCategory.ParentCategory.Code == CategoryEntity.ElectronicsCode)
-            .Select(category => category.Id);
-
+        var eligibleCategoryIds = GetEligibleCategoryIds(supplierId.Value);
         var matchingCategoryIds = query.CategoryId is int requestedCategoryId
             ? eligibleCategoryIds.Where(categoryId => categoryId == requestedCategoryId)
             : eligibleCategoryIds;
 
-        var opportunities = db.BiddingRequests.AsNoTracking()
-            .Where(request =>
-                (request.Status == BiddingRequestStatus.Open || request.Status == BiddingRequestStatus.Scheduled) &&
-                request.StartAtUtc <= nowUtc && request.EndAtUtc > nowUtc &&
-                request.Items.Any(item => matchingCategoryIds.Contains(item.CategoryId)));
+        var opportunities = GetCurrentlyOpenRequests(nowUtc)
+            .Where(request => request.Items.Any(item => matchingCategoryIds.Contains(item.CategoryId)));
 
         var totalCount = await opportunities.CountAsync(cancellationToken);
         var offset = (int)(((long)query.Page - 1) * query.PageSize);
@@ -109,6 +87,87 @@ public sealed class SupplierBiddingOpportunityRepository(ApplicationDbContext db
         return new SupplierBiddingOpportunityPage(
             responses, query.Page, query.PageSize, totalCount, totalPages);
     }
+
+    public async Task<SupplierBiddingOpportunityDetailResponse?> GetByIdAsync(
+        Guid applicationUserId, long opportunityId,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        if (opportunityId <= 0)
+        {
+            return null;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+
+        var supplierId = await FindApprovedActiveSupplierIdAsync(applicationUserId, cancellationToken);
+        if (supplierId is null)
+        {
+            return null;
+        }
+
+        var eligibleCategoryIds = GetEligibleCategoryIds(supplierId.Value);
+        var opportunity = await GetCurrentlyOpenRequests(nowUtc)
+            .Where(request => request.Id == opportunityId &&
+                request.Items.Any(item => eligibleCategoryIds.Contains(item.CategoryId)))
+            .Select(request => new OpportunityHeader(
+                request.Id, request.StartAtUtc, request.EndAtUtc))
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (opportunity is null)
+        {
+            return null;
+        }
+
+        var matchingItems = await (
+            from item in db.BiddingRequestItems.AsNoTracking()
+            join category in db.Set<CategoryEntity>().AsNoTracking()
+                on item.CategoryId equals category.Id
+            where item.BiddingRequestId == opportunity.Id &&
+                eligibleCategoryIds.Contains(item.CategoryId)
+            orderby item.DisplayOrder, item.Id
+            select new SupplierBiddingOpportunityItemResponse(
+                item.Id, item.CategoryId, category.Name, item.Quantity))
+            .ToListAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return new SupplierBiddingOpportunityDetailResponse(
+            opportunity.Id, BiddingRequestStatus.Open,
+            opportunity.StartAtUtc!.Value, opportunity.EndAtUtc!.Value,
+            matchingItems);
+    }
+
+    private Task<int?> FindApprovedActiveSupplierIdAsync(
+        Guid applicationUserId, CancellationToken cancellationToken) =>
+        db.Suppliers.AsNoTracking()
+            .Where(supplier => supplier.ApplicationUserId == applicationUserId &&
+                supplier.ApprovalStatus == SupplierApprovalStatus.Approved &&
+                supplier.ApplicationUser.IsActive)
+            .Select(supplier => (int?)supplier.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    private IQueryable<int> GetEligibleCategoryIds(int supplierId)
+    {
+        var selectedCategoryIds = db.Set<SupplierCategory>().AsNoTracking()
+            .Where(selection => selection.SupplierId == supplierId)
+            .Select(selection => selection.CategoryId);
+        return db.Set<CategoryEntity>().AsNoTracking()
+            .Where(category => selectedCategoryIds.Contains(category.Id) &&
+                category.ParentId != null && category.IsActive &&
+                category.ParentCategory != null && category.ParentCategory.IsActive &&
+                category.ParentCategory.ParentId != null &&
+                category.ParentCategory.ParentCategory != null &&
+                category.ParentCategory.ParentCategory.IsActive &&
+                category.ParentCategory.ParentCategory.ParentId == null &&
+                category.ParentCategory.ParentCategory.Code == CategoryEntity.ElectronicsCode)
+            .Select(category => category.Id);
+    }
+
+    private IQueryable<BiddingRequest> GetCurrentlyOpenRequests(DateTimeOffset nowUtc) =>
+        db.BiddingRequests.AsNoTracking()
+            .Where(request =>
+                (request.Status == BiddingRequestStatus.Open || request.Status == BiddingRequestStatus.Scheduled) &&
+                request.StartAtUtc <= nowUtc && request.EndAtUtc > nowUtc);
 
     private sealed record OpportunityHeader(
         long Id, DateTimeOffset? StartAtUtc, DateTimeOffset? EndAtUtc);
