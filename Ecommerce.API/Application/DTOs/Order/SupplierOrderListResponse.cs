@@ -14,7 +14,10 @@ public sealed record SupplierOrderSummary(
     string FulfillmentProgress,
     DateTime? PreparingAtUtc,
     DateTime? ReadyAtUtc,
-    DateTime? CollectedAtUtc);
+    DateTime? CollectedAtUtc)
+{
+    public IReadOnlyList<BiddingOrderItemResponse> BiddingItems { get; init; } = [];
+}
 
 public sealed record SupplierOrderListResponse(
     IReadOnlyList<SupplierOrderSummary> Items,

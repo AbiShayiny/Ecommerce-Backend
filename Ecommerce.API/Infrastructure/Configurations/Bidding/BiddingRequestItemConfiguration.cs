@@ -20,6 +20,7 @@ public sealed class BiddingRequestItemConfiguration : IEntityTypeConfiguration<B
         builder.Property(item => item.ProductName).HasMaxLength(BiddingRequestItem.ProductNameLimit).IsRequired();
         builder.Property(item => item.Specifications).HasMaxLength(BiddingRequestItem.SpecificationsLimit).IsRequired();
         builder.Property(item => item.TargetBudget).HasPrecision(18, 2);
+        builder.HasAlternateKey(item => new { item.BiddingRequestId, item.Id });
         builder.HasOne<CategoryEntity>().WithMany().HasForeignKey(item => item.CategoryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductEntity>().WithMany().HasForeignKey(item => item.ReferenceProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(item => new { item.BiddingRequestId, item.DisplayOrder });

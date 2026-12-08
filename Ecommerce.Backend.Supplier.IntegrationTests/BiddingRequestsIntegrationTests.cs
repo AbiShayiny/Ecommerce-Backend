@@ -30,13 +30,14 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.EndsWith("_AddBuyerBiddingRequests", migrations[^1]);
-        Assert.EndsWith("_AddReverseBiddingSettings", migrations[^2]);
+        Assert.EndsWith("_AddBiddingOffersExtensionsAwardsAndOrders", migrations[^1]);
+        Assert.EndsWith("_AddBuyerBiddingRequests", migrations[^2]);
+        Assert.EndsWith("_AddReverseBiddingSettings", migrations[^3]);
         Assert.False(db.Database.HasPendingModelChanges());
         var migrator = db.GetService<IMigrator>();
         try
         {
-            await migrator.MigrateAsync(migrations[^2]);
+            await migrator.MigrateAsync(migrations[^3]);
             Assert.True(await db.ReverseBiddingSettingsVersions.AnyAsync());
             Assert.Null(await db.Database.SqlQueryRaw<int?>(
                 "SELECT OBJECT_ID(N'dbo.BiddingRequests') AS [Value]").SingleAsync());
@@ -67,7 +68,9 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
             (HttpMethod.Put, path, versioned),
             (HttpMethod.Delete, DeletePath(draft), null),
             (HttpMethod.Post, path + "/publish", new { draft.RowVersion }),
-            (HttpMethod.Post, path + "/cancel", new { draft.RowVersion, reason = "Cancelled" })
+            (HttpMethod.Post, path + "/cancel", new { draft.RowVersion, reason = "Cancelled" }),
+            (HttpMethod.Post, path + "/extend", new ExtendBiddingRequest { RowVersion = draft.RowVersion, ExtensionMinutes = 30 }),
+            (HttpMethod.Get, path + "/award", null)
         ];
 
         foreach (var endpoint in ownedRoutes)
@@ -375,6 +378,61 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
             await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{Route}/{draft.Id}", buyer);
         }
+    }
+
+    [Fact]
+    public async Task ExtendsOpenRequestWithinPinnedSettingsAndProtectsHistoryAndConcurrency()
+    {
+        var buyer = await NewBuyer();
+        var published = await Publish(buyer, await Create(buyer, Draft()));
+        var start = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var end = DateTimeOffset.UtcNow.AddHours(1);
+        await using (var scope = fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.BiddingRequests
+                SET PublishedAtUtc = {start}, StartAtUtc = {start}, EndAtUtc = {end}
+                WHERE Id = {published.Id}
+                """);
+        }
+
+        var opened = await Get(buyer, published.Id);
+        var request = new ExtendBiddingRequest { RowVersion = opened.RowVersion, ExtensionMinutes = 30 };
+        var extension = await Read<BiddingRequestExtensionResponse>(HttpStatusCode.OK,
+            HttpMethod.Post, $"{Route}/{published.Id}/extend", buyer, request);
+        Assert.Equal(published.Id, extension.BiddingRequestId);
+        Assert.Equal(1, extension.ExtensionNumber);
+        Assert.Equal(1, extension.ExtensionCount);
+        Assert.Equal(30, extension.TotalExtensionMinutes);
+        Assert.Equal(end, extension.PreviousEndAtUtc);
+        Assert.Equal(end.AddMinutes(30), extension.NewEndAtUtc);
+        Assert.Equal(8, extension.RequestRowVersion.Length);
+
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post,
+            $"{Route}/{published.Id}/extend", buyer, request);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post,
+            $"{Route}/{published.Id}/extend", buyer,
+            new ExtendBiddingRequest { RowVersion = extension.RequestRowVersion, ExtensionMinutes = 30 });
+
+        byte[] closedRowVersion;
+        await using (var scope = fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Equal(1, await db.BiddingRequestExtensions.CountAsync(row => row.BiddingRequestId == published.Id));
+            var current = await db.BiddingRequests.AsNoTracking().SingleAsync(row => row.Id == published.Id);
+            Assert.Equal(1, current.ExtensionCount);
+            Assert.Equal(30, current.TotalExtensionMinutes);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.BiddingRequests SET EndAtUtc = {DateTimeOffset.UtcNow.AddMinutes(-1)}
+                WHERE Id = {published.Id}
+                """);
+            closedRowVersion = await db.BiddingRequests.AsNoTracking()
+                .Where(row => row.Id == published.Id).Select(row => row.RowVersion).SingleAsync();
+        }
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post,
+            $"{Route}/{published.Id}/extend", buyer,
+            new ExtendBiddingRequest { RowVersion = closedRowVersion, ExtensionMinutes = 30 });
     }
 
     private SaveBiddingDraft Draft() => new()

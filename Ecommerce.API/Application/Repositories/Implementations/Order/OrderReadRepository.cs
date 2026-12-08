@@ -10,9 +10,18 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Order;
 
 public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrderReadRepository
 {
-    public Task<OrderDetailsResponse?> FindOwnedAsync(
-        Guid orderId, Guid buyerUserId, CancellationToken cancellationToken) =>
-        OwnedDetails(orderId, buyerUserId).SingleOrDefaultAsync(cancellationToken);
+    public async Task<OrderDetailsResponse?> FindOwnedAsync(
+        Guid orderId, Guid buyerUserId, CancellationToken cancellationToken)
+    {
+        var details = await OwnedDetails(orderId, buyerUserId).SingleOrDefaultAsync(cancellationToken);
+        if (details is null) return null;
+        var biddingItems = await dbContext.BiddingOrderItems.AsNoTracking()
+            .Where(item => item.OrderId == orderId).OrderBy(item => item.BiddingRequestItemId)
+            .Select(item => new BiddingOrderItemResponse(item.BiddingAwardItemId, item.BiddingOfferId,
+                item.BiddingRequestItemId, item.Quantity, item.UnitPrice, item.LineTotal))
+            .ToListAsync(cancellationToken);
+        return details with { BiddingItems = biddingItems };
+    }
 
     public async Task<(IReadOnlyList<BuyerOrderSummary> Items, int TotalCount)> ListOwnedAsync(
         Guid buyerUserId, BuyerOrderHistoryQuery query, CancellationToken cancellationToken)
@@ -54,7 +63,12 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
             OrderEntity.GetFulfillmentProgress(order.IsPickupEnrolled, order.PreparingAtUtc, order.ReadyAtUtc, order.CollectedAtUtc).ToString(),
             order.PreparingAtUtc.HasValue ? order.PreparingAtUtc.Value.UtcDateTime : null,
             order.ReadyAtUtc.HasValue ? order.ReadyAtUtc.Value.UtcDateTime : null,
-            order.CollectedAtUtc.HasValue ? order.CollectedAtUtc.Value.UtcDateTime : null));
+            order.CollectedAtUtc.HasValue ? order.CollectedAtUtc.Value.UtcDateTime : null)
+        {
+            BiddingItems = order.BiddingItems.OrderBy(item => item.BiddingRequestItemId)
+                .Select(item => new BiddingOrderItemResponse(item.BiddingAwardItemId, item.BiddingOfferId,
+                    item.BiddingRequestItemId, item.Quantity, item.UnitPrice, item.LineTotal)).ToList()
+        });
         return ReadPageAsync(orders, summaries, query, cancellationToken);
     }
 

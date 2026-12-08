@@ -30,6 +30,10 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<OrderEntity>
                 """);
             table.HasCheckConstraint("CK_Orders_PickupTimestamps",
                 "[CollectedAtUtc] IS NULL OR ([ReadyAtUtc] IS NOT NULL AND [CollectedAtUtc] >= [ReadyAtUtc])");
+            table.HasCheckConstraint("CK_Orders_BiddingAwardKey",
+                "[BiddingAwardKey] = ISNULL([BiddingAwardId], CONVERT(bigint, 0))");
+            table.HasCheckConstraint("CK_Orders_BiddingSource",
+                "[BiddingAwardId] IS NULL OR ([BiddingAwardId] > 0 AND [CheckoutKey] IS NULL AND [IsPickupEnrolled] = 1)");
         });
         builder.HasKey(order => order.Id);
         builder.Property(order => order.Id).ValueGeneratedNever();
@@ -43,11 +47,25 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<OrderEntity>
         builder.Property(order => order.PreparingAtUtc).HasPrecision(7);
         builder.Property(order => order.ReadyAtUtc).HasPrecision(7);
         builder.Property(order => order.CollectedAtUtc).HasPrecision(7);
+        builder.Property(order => order.BiddingAwardKey).HasDefaultValue(0L).ValueGeneratedNever();
+        builder.HasAlternateKey(order => new { order.Id, order.SupplierId });
         builder.HasIndex(order => new { order.BuyerUserId, order.CheckoutKey, order.SupplierId })
             .IsUnique().HasFilter("[CheckoutKey] IS NOT NULL");
+        builder.HasIndex(order => new { order.BiddingAwardId, order.SupplierId })
+            .IsUnique().HasFilter("[BiddingAwardId] IS NOT NULL")
+            .HasDatabaseName("UX_Orders_BiddingAward_Supplier");
         builder.HasMany(order => order.Items).WithOne().HasForeignKey(item => item.OrderId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(order => order.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.HasMany(order => order.BiddingItems).WithOne()
+            .HasForeignKey(item => new { item.OrderId, item.SupplierId, item.BiddingAwardId })
+            .HasPrincipalKey(order => new { order.Id, order.SupplierId, order.BiddingAwardKey })
+            .HasConstraintName("FK_BiddingOrderItems_Orders_Order_Supplier_Award")
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(order => order.BiddingItems).HasField("_biddingItems")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.HasOne<Ecommerce_Backend.Domain.Entities.Bidding.BiddingAward>().WithMany()
+            .HasForeignKey(order => order.BiddingAwardId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(order => order.BuyerUserId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<SupplierEntity>().WithMany().HasForeignKey(order => order.SupplierId)

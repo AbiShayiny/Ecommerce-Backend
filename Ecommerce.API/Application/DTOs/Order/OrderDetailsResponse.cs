@@ -19,6 +19,7 @@ public sealed record OrderDetailsResponse(
     DateTime? CollectedAtUtc)
 {
     public PaymentInstructionsResponse? PaymentInstructions { get; init; }
+    public IReadOnlyList<BiddingOrderItemResponse> BiddingItems { get; init; } = [];
 }
 
 public sealed record OrderPaymentDetailsResponse(

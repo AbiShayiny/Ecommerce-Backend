@@ -13,6 +13,10 @@ public sealed class BiddingSettingsRepository(ApplicationDbContext dbContext) : 
         dbContext.ReverseBiddingSettingsVersions.AsNoTracking()
             .OrderByDescending(version => version.Id).FirstAsync(cancellationToken);
 
+    public Task<ReverseBiddingSettingsVersion?> GetVersionAsync(long versionId, CancellationToken cancellationToken) =>
+        dbContext.ReverseBiddingSettingsVersions.AsNoTracking()
+            .SingleOrDefaultAsync(version => version.Id == versionId, cancellationToken);
+
     public async Task<bool> TryAppendAsync(ReverseBiddingSettingsVersion version, CancellationToken cancellationToken)
     {
         dbContext.ReverseBiddingSettingsVersions.Add(version);

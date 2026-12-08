@@ -117,6 +117,70 @@ public sealed class BiddingRequestService(
             return Task.FromResult<BiddingRequestResult?>(null);
         }, cancellationToken);
 
+    public async Task<BiddingRequestExtensionResult> ExtendAsync(
+        int buyerId, long id, ExtendBiddingRequest input, CancellationToken cancellationToken)
+    {
+        if (id <= 0 || buyerId <= 0 || input.ExtensionMinutes <= 0 || input.RowVersion is not { Length: 8 })
+            return new(BiddingRequestExtensionOutcome.Invalid, Error: "The extension request is invalid.");
+
+        await using var transaction = await repository.BeginWriteAsync(cancellationToken);
+        var request = await repository.FindAsync(buyerId, id, true, cancellationToken);
+        if (request is null) return new(BiddingRequestExtensionOutcome.Missing);
+        if (!request.RowVersion.AsSpan().SequenceEqual(input.RowVersion))
+            return new(BiddingRequestExtensionOutcome.Conflict, Error: "The request has changed. Retrieve it and retry.");
+
+        var now = clock.GetUtcNow().ToUniversalTime();
+        if (request.StatusAt(now) != BiddingRequestStatus.Open)
+            return new(BiddingRequestExtensionOutcome.Conflict,
+                Error: "Only an effectively open request can be extended.");
+        if (request.SettingsVersionId is not long pinnedVersionId)
+            return new(BiddingRequestExtensionOutcome.Conflict, Error: "The request has no pinned settings version.");
+        var policy = await settings.GetVersionAsync(pinnedVersionId, cancellationToken);
+        if (policy is null || !policy.AllowExtensions || policy.MaximumExtensions <= request.ExtensionCount)
+            return new(BiddingRequestExtensionOutcome.Conflict,
+                Error: "The pinned settings do not allow another extension.");
+        if (input.ExtensionMinutes > policy.MaximumExtensionMinutes)
+            return new(BiddingRequestExtensionOutcome.Invalid,
+                Error: "The extension exceeds the pinned per-extension limit.");
+
+        var totalDuration = (long)(request.DurationMinutes ?? 0) +
+            request.TotalExtensionMinutes + input.ExtensionMinutes;
+        if (totalDuration > policy.MaximumDurationMinutes)
+            return new(BiddingRequestExtensionOutcome.Invalid,
+                Error: "The extension would exceed the pinned maximum total duration.");
+
+        var previousEnd = request.EndAtUtc;
+        if (previousEnd is null)
+            return new(BiddingRequestExtensionOutcome.Conflict, Error: "The request has no deadline to extend.");
+        DateTimeOffset newEnd;
+        try
+        {
+            newEnd = request.ExtendDeadline(input.ExtensionMinutes, now);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return new(BiddingRequestExtensionOutcome.Invalid, Error: "The calculated deadline is outside the supported range.");
+        }
+
+        var extension = BiddingRequestExtension.Create(request.Id, request.ExtensionCount,
+            input.ExtensionMinutes, previousEnd.Value, newEnd, now);
+        repository.AddExtension(extension);
+        try
+        {
+            await repository.SaveAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new(BiddingRequestExtensionOutcome.Success, new BiddingRequestExtensionResponse(
+                extension.Id, request.Id, extension.ExtensionNumber, extension.ExtensionMinutes,
+                extension.PreviousEndAtUtc, extension.NewEndAtUtc, extension.CreatedAtUtc,
+                request.ExtensionCount, request.TotalExtensionMinutes, request.RowVersion));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new(BiddingRequestExtensionOutcome.Conflict,
+                Error: "The request changed while the extension was being saved.");
+        }
+    }
+
     private async Task<BiddingRequestResult> MutateAsync(int buyerId, long id, byte[] rowVersion,
         Func<BiddingRequest, DateTimeOffset, Task<BiddingRequestResult?>> mutate, CancellationToken cancellationToken)
     {

@@ -11,6 +11,9 @@ public sealed class BiddingSettingsService(IBiddingSettingsRepository repository
     public Task<ReverseBiddingSettingsVersion> GetCurrentVersionAsync(CancellationToken cancellationToken) =>
         repository.GetCurrentAsync(cancellationToken);
 
+    public Task<ReverseBiddingSettingsVersion?> GetVersionAsync(long versionId, CancellationToken cancellationToken) =>
+        repository.GetVersionAsync(versionId, cancellationToken);
+
     public async Task<AdminBiddingSettingsResponse> GetAdminSettingsAsync(CancellationToken cancellationToken) =>
         ToAdminResponse(await GetCurrentVersionAsync(cancellationToken));
 

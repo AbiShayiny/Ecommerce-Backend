@@ -55,5 +55,6 @@ public sealed class BiddingRequestRepository(ApplicationDbContext db) : IBidding
     public void Add(BiddingRequest request) => db.BiddingRequests.Add(request);
     public void Remove(BiddingRequest request) => db.BiddingRequests.Remove(request);
     public void MarkDraftEdited(BiddingRequest request) => db.Entry(request).Property(value => value.UpdatedAtUtc).IsModified = true;
+    public void AddExtension(BiddingRequestExtension extension) => db.Set<BiddingRequestExtension>().Add(extension);
     public Task SaveAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 }

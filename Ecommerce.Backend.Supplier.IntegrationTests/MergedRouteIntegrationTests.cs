@@ -22,7 +22,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeEightySevenDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeOneHundredOneDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -128,16 +128,40 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(89, routes.Length);
+        Assert.Equal(101, routes.Length);
         const string requests = "api/buyer/bidding/requests";
         var biddingRoutes = routes.Where(route => route.Pattern.TrimStart('/').StartsWith(requests, StringComparison.Ordinal))
             .Select(route => (route.Method, Pattern: route.Pattern.TrimStart('/')))
             .ToArray();
-        Assert.Equal(7, biddingRoutes.Length);
+        Assert.Equal(11, biddingRoutes.Length);
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/award", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/award", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/award/order", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/opportunities", StringComparison.OrdinalIgnoreCase));
         Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
             && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/opportunities/{id:long}", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/opportunities/{id:long}/offers", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/offers", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/offers/{id:long}", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "PUT", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/offers/{id:long}", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/supplier/bidding/offers/{id:long}/withdraw", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/offers", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/offers/{offerId:long}", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "GET", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/offers/compare", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(routes, route => string.Equals(route.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(route.Pattern.TrimStart('/'), "api/buyer/bidding/requests/{id:long}/extend", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(("POST", requests), biddingRoutes);
         Assert.Contains(("GET", requests), biddingRoutes);
         Assert.Contains(("GET", requests + "/{id:long}"), biddingRoutes);

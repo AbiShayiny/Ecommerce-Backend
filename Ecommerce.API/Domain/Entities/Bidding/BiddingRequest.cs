@@ -45,18 +45,27 @@ public sealed class BiddingRequest
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public DateTimeOffset? CancelledAtUtc { get; private set; }
     public string? CancellationReason { get; private set; }
+    public int ExtensionCount { get; private set; }
+    public int TotalExtensionMinutes { get; private set; }
     public byte[] RowVersion { get; private set; } = [];
     public ICollection<BiddingRequestItem> Items { get; } = new List<BiddingRequestItem>();
 
-    public BiddingRequestStatus StatusAt(DateTimeOffset now)
-    {
-        if (Status is not (BiddingRequestStatus.Scheduled or BiddingRequestStatus.Open))
-            return Status;
+    public BiddingRequestStatus StatusAt(DateTimeOffset now) =>
+        EffectiveStatusAt(Status, StartAtUtc, EndAtUtc, now);
 
-        if (EndAtUtc <= now)
+    public static BiddingRequestStatus EffectiveStatusAt(
+        BiddingRequestStatus status, DateTimeOffset? startAtUtc,
+        DateTimeOffset? endAtUtc, DateTimeOffset now)
+    {
+        if (status is not (BiddingRequestStatus.Scheduled or BiddingRequestStatus.Open))
+            return status;
+
+        if (endAtUtc is DateTimeOffset end && end <= now)
             return BiddingRequestStatus.Closed;
 
-        return StartAtUtc > now ? BiddingRequestStatus.Scheduled : BiddingRequestStatus.Open;
+        return startAtUtc is DateTimeOffset start && start > now
+            ? BiddingRequestStatus.Scheduled
+            : BiddingRequestStatus.Open;
     }
 
     public bool CanAcceptBidsAt(DateTimeOffset now) => StatusAt(now) == BiddingRequestStatus.Open;
@@ -88,5 +97,29 @@ public sealed class BiddingRequest
         Status = BiddingRequestStatus.Cancelled;
         CancellationReason = reason;
         CancelledAtUtc = UpdatedAtUtc = now;
+    }
+
+    internal DateTimeOffset ExtendDeadline(int extensionMinutes, DateTimeOffset now)
+    {
+        if (extensionMinutes <= 0 || EndAtUtc is not DateTimeOffset currentEnd ||
+            extensionMinutes > int.MaxValue - TotalExtensionMinutes || ExtensionCount == int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(extensionMinutes));
+        if (currentEnd > DateTimeOffset.MaxValue.AddMinutes(-extensionMinutes))
+            throw new ArgumentOutOfRangeException(nameof(extensionMinutes), "The extended deadline is outside the supported range.");
+
+        var newEnd = currentEnd.AddMinutes(extensionMinutes).ToUniversalTime();
+        ExtensionCount++;
+        TotalExtensionMinutes += extensionMinutes;
+        EndAtUtc = newEnd;
+        UpdatedAtUtc = now.ToUniversalTime();
+        return newEnd;
+    }
+
+    internal void MarkAwarded(DateTimeOffset now)
+    {
+        if (StatusAt(now) != BiddingRequestStatus.Closed)
+            throw new InvalidOperationException("Only a closed bidding request can be awarded.");
+        Status = BiddingRequestStatus.Awarded;
+        UpdatedAtUtc = now.ToUniversalTime();
     }
 }

@@ -66,6 +66,31 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
         Change(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.RowVersion!, input.Reason, cancellationToken),
             cancellationToken);
 
+    [HttpPost("{id:long}/extend")]
+    [ProducesResponseType<BiddingRequestExtensionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<ActionResult<BiddingRequestExtensionResponse>> Extend(
+        long id, [FromBody] ExtendBiddingRequest input, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingRequestExtensionResponse>(async buyerId =>
+        {
+            if (id <= 0)
+                return Invalid(nameof(id), "The request ID must be positive.");
+            var result = await requests.ExtendAsync(buyerId, id, input, cancellationToken);
+            return result.Outcome switch
+            {
+                BiddingRequestExtensionOutcome.Success => Ok(result.Extension),
+                BiddingRequestExtensionOutcome.Missing => NotFound(),
+                BiddingRequestExtensionOutcome.Invalid => Invalid("extension", result.Error ?? "The extension is invalid."),
+                BiddingRequestExtensionOutcome.Conflict => Problem(
+                    statusCode: StatusCodes.Status409Conflict, title: result.Error),
+                _ => Problem(statusCode: StatusCodes.Status500InternalServerError)
+            };
+        }, cancellationToken);
+
     private Task<ActionResult<BiddingRequestResponse>> Change(long id, byte[]? rowVersion,
         Func<int, Task<BiddingRequestResult>> operation, CancellationToken cancellationToken, bool noContent = false) =>
         WithBuyer<BiddingRequestResponse>(async buyerId =>

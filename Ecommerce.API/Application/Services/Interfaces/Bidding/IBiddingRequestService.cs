@@ -18,4 +18,6 @@ public interface IBiddingRequestService
     Task<BiddingRequestResult> PublishAsync(int buyerId, long id, byte[] rowVersion, CancellationToken cancellationToken);
     Task<BiddingRequestResult> CancelAsync(int buyerId, long id, byte[] rowVersion, string reason,
         CancellationToken cancellationToken);
+    Task<BiddingRequestExtensionResult> ExtendAsync(
+        int buyerId, long id, ExtendBiddingRequest input, CancellationToken cancellationToken);
 }

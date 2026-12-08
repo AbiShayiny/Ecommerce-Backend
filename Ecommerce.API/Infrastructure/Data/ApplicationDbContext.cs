@@ -6,6 +6,7 @@ using Ecommerce_Backend.Domain.Entities.Chatbot;
 using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Domain.Entities.Product;
 using Ecommerce_Backend.Domain.Entities.Review;
+using Ecommerce_Backend.Domain.Entities.Order;
 using Ecommerce_Backend.Domain.Entities.Supplier;
 using Ecommerce_Backend.Infrastructure.Configurations.Buyer;
 using Ecommerce_Backend.Infrastructure.Configurations.Cart;
@@ -41,6 +42,11 @@ public sealed class ApplicationDbContext
     public DbSet<ReverseBiddingSettingsVersion> ReverseBiddingSettingsVersions => Set<ReverseBiddingSettingsVersion>();
     public DbSet<BiddingRequest> BiddingRequests => Set<BiddingRequest>();
     public DbSet<BiddingRequestItem> BiddingRequestItems => Set<BiddingRequestItem>();
+    public DbSet<BiddingRequestExtension> BiddingRequestExtensions => Set<BiddingRequestExtension>();
+    public DbSet<BiddingOffer> BiddingOffers => Set<BiddingOffer>();
+    public DbSet<BiddingOfferItem> BiddingOfferItems => Set<BiddingOfferItem>();
+    public DbSet<BiddingAward> BiddingAwards => Set<BiddingAward>();
+    public DbSet<BiddingAwardItem> BiddingAwardItems => Set<BiddingAwardItem>();
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
     public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
@@ -48,6 +54,7 @@ public sealed class ApplicationDbContext
     public DbSet<SupplierReviewHistory> SupplierReviewHistory => Set<SupplierReviewHistory>();
     public DbSet<ProductModerationAudit> ProductModerationAudits => Set<ProductModerationAudit>();
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
+    public DbSet<BiddingOrderItem> BiddingOrderItems => Set<BiddingOrderItem>();
     public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<Cart> Carts => Set<Cart>();

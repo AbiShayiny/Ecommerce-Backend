@@ -14,5 +14,6 @@ public interface IBiddingRequestRepository
     void Add(BiddingRequest request);
     void Remove(BiddingRequest request);
     void MarkDraftEdited(BiddingRequest request);
+    void AddExtension(BiddingRequestExtension extension);
     Task SaveAsync(CancellationToken cancellationToken);
 }
