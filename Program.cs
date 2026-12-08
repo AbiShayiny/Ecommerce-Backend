@@ -341,18 +341,18 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IdentityAdminSeeder>();
             }
 
-            // JwtAccountStateEvents is registered by AddJwtAuthentication in every
-            // host mode, so its session dependency must also be available during
-            // provisioning-mode service validation.
+            // The JWT event dependency graph must resolve in both normal and
+            // provisioning hosts. Only normal hosts register the JWT scheme.
             builder.Services.AddScoped<AuthSessionService>();
             builder.Services.AddScoped<IAuthSessionService>(provider =>
                 provider.GetRequiredService<AuthSessionService>());
+            builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
+            builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
+            builder.Services.AddScoped<JwtAccountStateEvents>();
 
             if (!seedRoles)
             {
                 identity.AddSignInManager();
-                builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
-                builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
                 AddJwtAuthentication(builder.Services, builder.Configuration);
                 builder.Services.AddAuthorization();
             }
@@ -684,7 +684,6 @@ namespace Ecommerce_Backend
             services.AddSingleton<IJwtTokenService>(_ =>
                 new JwtTokenService(issuer, audience, signingKey));
 
-            services.AddScoped<JwtAccountStateEvents>();
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(options =>
                 {
