@@ -54,7 +54,7 @@ public sealed class Order
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
 
     internal static Order FromCheckout(Guid buyerUserId, int supplierId, string currency,
-        PaymentMethod method, Guid checkoutKey, IReadOnlyCollection<OrderItem> items, OrderPickupSnapshot? pickup,
+        PaymentMethod method, Guid? checkoutKey, IReadOnlyCollection<OrderItem> items, OrderPickupSnapshot? pickup,
         DateTimeOffset placedAt)
     {
         var order = new Order(buyerUserId, supplierId, items.Sum(item => item.LineTotal), currency, method)

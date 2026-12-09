@@ -11,6 +11,8 @@ public sealed class NotificationListQuery
     [RegularExpression("all|unread|read")]
     public string Read { get; set; } = "all";
 
+    public bool BiddingOnly { get; set; }
+
     [DisplayFormat(ConvertEmptyStringToNull = false)]
     [StringLength(512, MinimumLength = 1)]
     public string? Cursor { get; set; }

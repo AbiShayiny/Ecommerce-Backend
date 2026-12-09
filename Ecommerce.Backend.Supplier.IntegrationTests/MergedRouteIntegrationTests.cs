@@ -22,7 +22,7 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed class MergedRouteIntegrationTests
 {
     [Fact]
-    public async Task MergedControllersExposeEightySevenDistinctApisWithoutDuplicateRoutes()
+    public async Task MergedControllersExposeOneHundredEightDistinctApisWithoutDuplicateRoutes()
     {
         using var factory = new RouteInspectionWebApplicationFactory();
         using var client = factory.CreateIsolatedClient();
@@ -128,12 +128,36 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(87, routes.Length);
+        Assert.Equal(108, routes.Length);
+        var supplierBidding = routes.Where(route => route.Pattern.TrimStart('/').StartsWith("api/supplier/bidding/", StringComparison.Ordinal))
+            .Select(route => (route.Method, Pattern: route.Pattern.TrimStart('/'))).ToArray();
+        Assert.Equal(7, supplierBidding.Length);
+        Assert.Contains(("GET", "api/supplier/bidding/bids/{id:long}/ranking-feedback"), supplierBidding);
+        Assert.Contains(("GET", "api/supplier/bidding/requests"), supplierBidding);
+        Assert.Contains(("GET", "api/supplier/bidding/requests/{id:long}"), supplierBidding);
+        Assert.Contains(("POST", "api/supplier/bidding/requests/{id:long}/bids"), supplierBidding);
+        Assert.Contains(("PUT", "api/supplier/bidding/bids/{id:long}"), supplierBidding);
+        Assert.Contains(("POST", "api/supplier/bidding/bids/{id:long}/withdraw"), supplierBidding);
+        Assert.Contains(("GET", "api/supplier/bidding/bids"), supplierBidding);
         const string requests = "api/buyer/bidding/requests";
         var biddingRoutes = routes.Where(route => route.Pattern.TrimStart('/').StartsWith(requests, StringComparison.Ordinal))
             .Select(route => (route.Method, Pattern: route.Pattern.TrimStart('/')))
             .ToArray();
-        Assert.Equal(7, biddingRoutes.Length);
+        Assert.Equal(17, biddingRoutes.Length);
+        Assert.Contains(("POST", requests + "/{id}/award"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id}/award"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id}/orders"), biddingRoutes);
+        Assert.Contains(routes, row => row.Method == "GET" && row.Pattern.TrimStart('/') == "api/admin/bidding/requests");
+        Assert.Contains(routes, row => row.Method == "GET" && row.Pattern.TrimStart('/') == "api/admin/bidding/requests/{id}");
+        Assert.Contains(routes, row => row.Method == "GET" && row.Pattern.TrimStart('/') == "api/admin/bidding/dashboard");
+        Assert.Contains(routes, row => row.Method == "GET" && row.Pattern.TrimStart('/') == "api/admin/bidding/requests/{id}/audit-history");
+        Assert.Contains(("GET", requests + "/{id}/split-basket-recommendation"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id}/award-eligible-bids"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id:long}/timeline"), biddingRoutes);
+        Assert.Contains(("POST", requests + "/{id:long}/extend"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id:long}/lifecycle"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id:long}/ranking"), biddingRoutes);
+        Assert.Contains(("GET", requests + "/{id:long}/comparison"), biddingRoutes);
         Assert.Contains(("POST", requests), biddingRoutes);
         Assert.Contains(("GET", requests), biddingRoutes);
         Assert.Contains(("GET", requests + "/{id:long}"), biddingRoutes);

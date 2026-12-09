@@ -5,6 +5,10 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
 {
     public interface IProductRepository
     {
+        IQueryable<ProductEntity> SupplierBiddingProducts(int supplierId, int[] eligibleCategoryIds);
+        IQueryable<ProductEntity> BiddingCatalogue(int[] eligibleCategoryIds);
+        IQueryable<int> MarketplaceSupplierIds(DateTimeOffset now);
+
         /// <summary>
         /// Saves the complete draft and its specifications atomically and returns the persisted aggregate
         /// with database-generated IDs. The shared unit of work determines the save and transaction boundary.

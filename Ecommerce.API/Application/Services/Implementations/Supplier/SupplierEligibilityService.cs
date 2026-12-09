@@ -40,6 +40,8 @@ public sealed class SupplierEligibilityService : ISupplierEligibilityService
                 => (false, "Product creation requires Supplier approval."),
             (SupplierEligibilityOperation.Reapply, SupplierApprovalStatus.Rejected)
                 => (true, "Rejected Supplier may request reapplication."),
+            (SupplierEligibilityOperation.ParticipateInBidding, SupplierApprovalStatus.Approved)
+                => (true, "Supplier approval permits bidding, subject to quotation rules."),
             (SupplierEligibilityOperation.Reapply,
                 SupplierApprovalStatus.Pending or SupplierApprovalStatus.Approved)
                 => (false, "Only Rejected Suppliers may request reapplication."),

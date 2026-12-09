@@ -12,6 +12,8 @@ public sealed class BiddingRequestConfiguration : IEntityTypeConfiguration<Biddi
         builder.ToTable("BiddingRequests", "dbo", table =>
         {
             table.HasCheckConstraint("CK_BiddingRequests_Budget", "[TargetBudget] IS NULL OR [TargetBudget] > 0");
+            table.HasCheckConstraint("CK_BiddingRequests_Expiration",
+                "[ExpiredAtUtc] IS NULL OR ([Status] = 6 AND [EndAtUtc] IS NOT NULL AND [ExpiredAtUtc] >= [EndAtUtc])");
             table.HasCheckConstraint("CK_BiddingRequests_Duration",
                 $"[DurationMinutes] IS NULL OR [DurationMinutes] BETWEEN 1 AND {ReverseBiddingSettingsVersion.MaximumAllowedMinutes}");
             table.HasCheckConstraint("CK_BiddingRequests_Publication", """
@@ -40,5 +42,6 @@ public sealed class BiddingRequestConfiguration : IEntityTypeConfiguration<Biddi
         builder.HasMany(request => request.Items).WithOne().HasForeignKey(item => item.BiddingRequestId)
             .OnDelete(DeleteBehavior.ClientCascade);
         builder.HasIndex(request => new { request.BuyerId, request.CreatedAtUtc, request.Id }).IsDescending(false, true, true);
+        builder.HasIndex(request => new { request.Status, request.EndAtUtc, request.Id });
     }
 }

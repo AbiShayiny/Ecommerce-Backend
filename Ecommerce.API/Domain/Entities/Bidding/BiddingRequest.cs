@@ -44,6 +44,7 @@ public sealed class BiddingRequest
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public DateTimeOffset? CancelledAtUtc { get; private set; }
+    public DateTimeOffset? ExpiredAtUtc { get; private set; }
     public string? CancellationReason { get; private set; }
     public byte[] RowVersion { get; private set; } = [];
     public ICollection<BiddingRequestItem> Items { get; } = new List<BiddingRequestItem>();
@@ -88,5 +89,23 @@ public sealed class BiddingRequest
         Status = BiddingRequestStatus.Cancelled;
         CancellationReason = reason;
         CancelledAtUtc = UpdatedAtUtc = now;
+    }
+
+    internal void ExtendDeadline(DateTimeOffset newEndAtUtc, DateTimeOffset now)
+    {
+        EndAtUtc = newEndAtUtc;
+        UpdatedAtUtc = now;
+    }
+
+    internal void Award(DateTimeOffset now)
+    {
+        Status = BiddingRequestStatus.Awarded;
+        UpdatedAtUtc = now;
+    }
+
+    internal void Expire(DateTimeOffset now)
+    {
+        Status = BiddingRequestStatus.Expired;
+        ExpiredAtUtc = UpdatedAtUtc = now;
     }
 }

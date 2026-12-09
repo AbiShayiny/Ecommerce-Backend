@@ -980,6 +980,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             ["GoogleAuth:AllowedOrigin"] = "https://integration.test",
             ["AuthSession:AllowedOrigin"] = "https://integration.test",
             ["PasswordReset:FrontendResetUrl"] = "https://integration.test/reset-password",
+            ["Checkout:Currency"] = "LKR",
             ["Cors:AllowedOrigins:0"] = "https://integration.test"
         };
 

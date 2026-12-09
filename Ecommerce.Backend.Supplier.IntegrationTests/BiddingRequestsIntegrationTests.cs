@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Ecommerce.Backend.Supplier.IntegrationTests.Infrastructure;
 using Ecommerce_Backend.Application.DTOs.Bidding;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
+using Ecommerce_Backend.Application.Services.Implementations.Bidding;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Bidding;
 using Ecommerce_Backend.Domain.Enums.Supplier;
@@ -12,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Swashbuckle.AspNetCore.Swagger;
 using Xunit;
 using CategoryEntity = Ecommerce_Backend.Domain.Entities.Category.Category;
 using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
@@ -30,13 +33,17 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.EndsWith("_AddBuyerBiddingRequests", migrations[^1]);
-        Assert.EndsWith("_AddReverseBiddingSettings", migrations[^2]);
+        var index = Array.FindIndex(migrations, migration => migration.EndsWith("_AddBuyerBiddingRequests", StringComparison.Ordinal));
+        Assert.True(index > 0);
+        Assert.EndsWith("_AddReverseBiddingSettings", migrations[index - 1]);
         Assert.False(db.Database.HasPendingModelChanges());
         var migrator = db.GetService<IMigrator>();
         try
         {
-            await migrator.MigrateAsync(migrations[^2]);
+            // This legacy rollback scenario exercises the old schema with the new inbox empty.
+            await db.Notifications.Where(row => row.NotificationType == Ecommerce_Backend.Domain.Entities.Notification.NotificationType.BiddingUpdate)
+                .ExecuteDeleteAsync();
+            await migrator.MigrateAsync(migrations[index - 1]);
             Assert.True(await db.ReverseBiddingSettingsVersions.AnyAsync());
             Assert.Null(await db.Database.SqlQueryRaw<int?>(
                 "SELECT OBJECT_ID(N'dbo.BiddingRequests') AS [Value]").SingleAsync());
@@ -87,6 +94,196 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Assert.Empty(others.Items);
         await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{Route}/{long.MaxValue}", buyer);
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, $"{Route}/0", buyer);
+    }
+
+    [Fact]
+    public async Task LifecycleUsesOwnershipAndReturnsOnlyBuyerDashboardFields()
+    {
+        var buyer = await NewBuyer();
+        var other = await NewBuyer();
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var supplierToken = fixture.IssueToken(supplier.UserId, UserRoles.Supplier);
+        var admin = fixture.IssueToken(fixture.AdminUserId, UserRoles.Admin);
+        var draft = await Create(buyer, Draft());
+        var path = $"{Route}/{draft.Id}/lifecycle";
+
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, path, null);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, supplierToken);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, admin);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, path + "?buyerId=1", other);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{Route}/{long.MaxValue}/lifecycle", buyer);
+        await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, $"{Route}/0/lifecycle", buyer);
+
+        using var raw = await Send(HttpMethod.Get, path, buyer, null);
+        Assert.Equal(HttpStatusCode.OK, raw.StatusCode);
+        Assert.True(raw.Headers.CacheControl?.NoStore);
+        var json = await raw.Content.ReadFromJsonAsync<JsonElement>();
+        var response = json.Deserialize<BiddingLifecycleResponse>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(draft.Id, response.BiddingRequestId);
+        Assert.Equal(BiddingRequestStatus.Draft, response.Status);
+        Assert.Equal(draft.CreatedAtUtc, response.Timestamps.CreatedAtUtc);
+        Assert.Equal(draft.RowVersion, response.RowVersion);
+        Assert.Equal(TimeSpan.Zero, response.ServerTimeUtc.Offset);
+        Assert.Null(response.PinnedSettings);
+        Assert.Null(response.Timestamps.PublishedAtUtc);
+        Assert.Null(response.Timestamps.AwardDeadlineUtc);
+        Assert.Equal(new BiddingLifecycleCountdowns(null, null, null), response.Countdowns);
+        Assert.True(response.Actions.CanEditDraft && response.Actions.CanDeleteDraft && response.Actions.CanPublish);
+        Assert.False(response.Actions.CanCancel || response.Actions.CanCompare || response.Actions.CanViewRanking);
+        Assert.Equal(0, response.Quotations.TotalQuotationCount);
+        Assert.Equal(new[]
+        {
+            "actions", "biddingRequestId", "countdowns", "durationMinutes", "extensions", "futureActions", "pinnedSettings",
+            "quotations", "rowVersion", "serverTimeUtc", "status", "timestamps", "totalEffectiveDurationMinutes"
+        }.Order(), json.EnumerateObject().Select(property => property.Name).Order());
+
+        using var scope = fixture.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var operation = document.Paths[Route + "/{id}/lifecycle"].Operations![HttpMethod.Get];
+        Assert.Equal(new[] { "200", "400", "401", "403", "404" }, operation.Responses!.Keys.Order());
+        Assert.Equal("id", Assert.Single(operation.Parameters!).Name);
+    }
+
+    [Fact]
+    public async Task LifecycleRespectsExactBoundariesAndPreservesStoredTerminalStates()
+    {
+        var buyer = await NewBuyer();
+        var request = await Publish(buyer, await Create(buyer,
+            Draft() with { RequestedStartAtUtc = DateTimeOffset.UtcNow.AddDays(2) }));
+        var path = $"{Route}/{request.Id}/lifecycle";
+        var scheduled = await Read<BiddingLifecycleResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+        Assert.Equal(BiddingRequestStatus.Scheduled, scheduled.Status);
+        Assert.True(scheduled.Countdowns.SecondsUntilStart > 0);
+        Assert.True(scheduled.Actions.CanCancel);
+        Assert.False(scheduled.Actions.CanPublish || scheduled.Actions.CanCompare || scheduled.Actions.CanViewRanking);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Get, $"{Route}/{request.Id}/comparison", buyer);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Get, $"{Route}/{request.Id}/ranking", buyer);
+
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<ApplicationDbContext>();
+        var buyerId = await db.BiddingRequests.Where(row => row.Id == request.Id).Select(row => row.BuyerId).SingleAsync();
+
+        var opened = await At(request.StartAtUtc!.Value);
+        Assert.Equal(BiddingRequestStatus.Open, opened.Status);
+        Assert.Equal(request.StartAtUtc, opened.ServerTimeUtc);
+        Assert.Equal(0L, opened.Countdowns.SecondsUntilStart);
+        Assert.Equal(request.DurationMinutes!.Value * 60L, opened.Countdowns.SecondsUntilClose);
+        Assert.True(opened.Actions.CanCompare && opened.Actions.CanViewRanking);
+        var closed = await At(request.EndAtUtc!.Value);
+        Assert.Equal(BiddingRequestStatus.Closed, closed.Status);
+        Assert.Equal(request.EndAtUtc, closed.ServerTimeUtc);
+        Assert.Equal(0L, closed.Countdowns.SecondsUntilClose);
+        Assert.False(closed.Actions.CanCancel);
+        Assert.True(closed.Actions.CanCompare && closed.Actions.CanViewRanking);
+        Assert.Equal(request.RowVersion, closed.RowVersion);
+        Assert.Equal(BiddingRequestStatus.Scheduled,
+            await db.BiddingRequests.Where(row => row.Id == request.Id).Select(row => row.Status).SingleAsync());
+
+        foreach (var status in new[] { BiddingRequestStatus.Awarded, BiddingRequestStatus.Expired })
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE dbo.BiddingRequests SET Status = {(int)status} WHERE Id = {request.Id}");
+            var terminal = await Read<BiddingLifecycleResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+            Assert.Equal(status, terminal.Status);
+            Assert.Equal(new BiddingLifecycleCountdowns(null, null, null), terminal.Countdowns);
+            Assert.False(terminal.Actions.CanCancel || terminal.Actions.CanCompare || terminal.Actions.CanViewRanking);
+        }
+
+        async Task<BiddingLifecycleResponse> At(DateTimeOffset now)
+        {
+            var service = ActivatorUtilities.CreateInstance<BiddingRequestService>(services, new LifecycleClock(now));
+            return (await service.GetLifecycleAsync(buyerId, request.Id, default))!;
+        }
+    }
+
+    private sealed class LifecycleClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
+    public async Task TimelineUsesBuyerOwnershipAndShowsOnlyPersistedDraftCreation()
+    {
+        var buyer = await NewBuyer();
+        var other = await NewBuyer();
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var supplierToken = fixture.IssueToken(supplier.UserId, UserRoles.Supplier);
+        var admin = fixture.IssueToken(fixture.AdminUserId, UserRoles.Admin);
+        var draft = await Create(buyer, Draft());
+        var path = $"{Route}/{draft.Id}/timeline";
+
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, path, null);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, supplierToken);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, admin);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, path + "?buyerId=1", other);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{Route}/{long.MaxValue}/timeline", buyer);
+        await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, $"{Route}/0/timeline", buyer);
+        foreach (var query in new[] { "page=0", "pageSize=0", "pageSize=101", "page=2147483647", "page=invalid" })
+            await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, path + "?" + query, buyer);
+
+        var timeline = await Read<BiddingTimelineResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+        var created = Assert.Single(timeline.HistoricalEvents);
+        Assert.Equal(draft.Id, timeline.BiddingRequestId);
+        Assert.Equal(BiddingRequestStatus.Draft, timeline.EffectiveStatus);
+        Assert.Equal(BiddingTimelineEventType.RequestCreated, created.EventType);
+        Assert.Equal(BiddingTimelineEventSource.Persisted, created.EventSource);
+        Assert.Equal(draft.CreatedAtUtc, created.OccurredAtUtc);
+        Assert.Equal(UserRoles.Buyer, created.ActorRole);
+        Assert.Empty(timeline.UpcomingMilestones);
+        Assert.Equal(1, timeline.Page);
+        Assert.Equal(25, timeline.PageSize);
+        Assert.Equal(1, timeline.TotalEventCount);
+
+        using var scope = fixture.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var operation = document.Paths[Route + "/{id}/timeline"].Operations![HttpMethod.Get];
+        Assert.Equal(new[] { "200", "400", "401", "403", "404" }, operation.Responses!.Keys.Order());
+        Assert.Equal(new[] { "id", "page", "pagesize" },
+            operation.Parameters!.Select(parameter => parameter.Name!.ToLowerInvariant()).Order());
+    }
+
+    [Fact]
+    public async Task TimelineSeparatesScheduledMilestonesFromCancellationHistory()
+    {
+        var buyer = await NewBuyer();
+        var scheduled = await Publish(buyer, await Create(buyer, Draft() with
+        {
+            RequestedStartAtUtc = DateTimeOffset.UtcNow.AddDays(2)
+        }));
+        var path = $"{Route}/{scheduled.Id}/timeline";
+        var upcoming = await Read<BiddingTimelineResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+        Assert.Equal(BiddingRequestStatus.Scheduled, upcoming.EffectiveStatus);
+        Assert.Equal(new[] { BiddingTimelineEventType.RequestCreated, BiddingTimelineEventType.RequestPublished },
+            upcoming.HistoricalEvents.Select(row => row.EventType));
+        Assert.Equal(scheduled.PublishedAtUtc, upcoming.HistoricalEvents[1].OccurredAtUtc);
+        Assert.Equal(new BiddingTimelineMilestone(BiddingTimelineMilestoneType.ScheduledOpening, scheduled.StartAtUtc!.Value),
+            upcoming.UpcomingMilestones[0]);
+        Assert.All(upcoming.UpcomingMilestones, milestone => Assert.True(milestone.ExpectedAtUtc > upcoming.ServerTimeUtc));
+
+        var cancelled = await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post,
+            $"{Route}/{scheduled.Id}/cancel", buyer, new { scheduled.RowVersion, reason = "Change of plans" });
+        var timeline = await Read<BiddingTimelineResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+        Assert.Equal(BiddingRequestStatus.Cancelled, timeline.EffectiveStatus);
+        Assert.Empty(timeline.UpcomingMilestones);
+        Assert.Equal(3, timeline.TotalEventCount);
+        var cancellation = timeline.HistoricalEvents[^1];
+        Assert.Equal(BiddingTimelineEventType.RequestCancelled, cancellation.EventType);
+        Assert.Equal(BiddingTimelineEventSource.Persisted, cancellation.EventSource);
+        Assert.Equal(cancelled.CancelledAtUtc, cancellation.OccurredAtUtc);
+        Assert.Equal(cancelled.CancellationReason, cancellation.Reason);
+
+        var closed = await Publish(buyer, await Create(buyer, Draft()));
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE dbo.BiddingRequests SET Status = {(int)BiddingRequestStatus.Closed} WHERE Id = {closed.Id}");
+        var closedTimeline = await Read<BiddingTimelineResponse>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Route}/{closed.Id}/timeline", buyer);
+        Assert.Equal(BiddingRequestStatus.Closed, closedTimeline.EffectiveStatus);
+        Assert.Equal(BiddingTimelineMilestoneType.CalculatedAwardDeadline,
+            Assert.Single(closedTimeline.UpcomingMilestones).MilestoneType);
+        Assert.DoesNotContain(closedTimeline.HistoricalEvents, row => row.EventType == BiddingTimelineEventType.BiddingClosed);
     }
 
     [Fact]
@@ -280,7 +477,8 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
 
         var nextPolicy = await UpdateSettings(admin, policy, policy.Settings with
         {
-            AllowScheduledBidding = false, DefaultDurationMinutes = 90
+            AllowScheduledBidding = false, DefaultDurationMinutes = 90, AwardWindowMinutes = 60,
+            AllowExtensions = false, EnableDeadlineReminders = false
         });
         var blocked = await Create(buyer, Draft() with { RequestedStartAtUtc = future });
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, $"{Route}/{blocked.Id}/publish", buyer, new { blocked.RowVersion });
@@ -289,6 +487,18 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Assert.Equal(policy.Id, stillPinned.SettingsVersionId);
         Assert.Equal(published.StartAtUtc, stillPinned.StartAtUtc);
         Assert.Equal(published.EndAtUtc, stillPinned.EndAtUtc);
+        var lifecycle = await Read<BiddingLifecycleResponse>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Route}/{published.Id}/lifecycle", buyer);
+        var pinned = lifecycle.PinnedSettings!;
+        Assert.Equal(policy.Id, pinned.SettingsVersionId);
+        Assert.Equal(policy.Settings.AwardWindowMinutes, pinned.AwardWindowMinutes);
+        Assert.Equal(policy.Settings.MaximumExtensionMinutes, pinned.MaximumExtensionMinutes);
+        Assert.Equal(policy.Settings.MaximumExtensions, pinned.MaximumExtensions);
+        Assert.Equal(policy.Settings.ReminderBeforeMinutes, pinned.ReminderBeforeMinutes);
+        Assert.True(pinned.AllowScheduledBidding && pinned.AllowExtensions && pinned.EnableDeadlineReminders);
+        Assert.Equal(published.EndAtUtc!.Value.AddMinutes(pinned.AwardWindowMinutes), lifecycle.Timestamps.AwardDeadlineUtc);
+        Assert.True(lifecycle.FutureActions.ExtensionSubmissionAvailable);
+        Assert.False(lifecycle.FutureActions.AwardSubmissionAvailable);
         var newRequest = await Publish(buyer, await Create(buyer, Draft()));
         Assert.Equal(nextPolicy.Id, newRequest.SettingsVersionId);
         Assert.Equal(90, newRequest.DurationMinutes);
@@ -326,6 +536,11 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Assert.Equal(cancelled.CancelledAtUtc, persisted.CancelledAtUtc);
         Assert.Equal(cancelled.CancellationReason, persisted.CancellationReason);
         Assert.Equal(open.SettingsVersionId, persisted.SettingsVersionId);
+        var lifecycle = await Read<BiddingLifecycleResponse>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Route}/{open.Id}/lifecycle", buyer);
+        Assert.Equal(BiddingRequestStatus.Cancelled, lifecycle.Status);
+        Assert.Equal(persisted.CancelledAtUtc, lifecycle.Timestamps.CancelledAtUtc);
+        Assert.Equal(new BiddingLifecycleCountdowns(null, null, null), lifecycle.Countdowns);
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer,
             new { persisted.RowVersion, reason = "Again" });
 

@@ -22,6 +22,263 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BidRevision", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset>("RevisedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("SupplierBidId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierBidId", "RevisionNumber")
+                        .IsUnique();
+
+                    b.ToTable("BidRevisions", "dbo", t =>
+                        {
+                            t.HasTrigger("TR_BidRevisions_Immutable");
+
+                            t.HasCheckConstraint("CK_BidRevisions_Number", "[RevisionNumber] > 0");
+
+                            t.HasCheckConstraint("CK_BidRevisions_Snapshot", "ISJSON([Snapshot]) = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAward", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AwardedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("AwardedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("BiddingRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<decimal>("MerchandiseTotal")
+                        .HasPrecision(20, 2)
+                        .HasColumnType("decimal(20,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AwardedByUserId");
+
+                    b.HasIndex("BiddingRequestId")
+                        .IsUnique();
+
+                    b.ToTable("BiddingAwards", "dbo", t =>
+                        {
+                            t.HasTrigger("TR_BiddingAwards_Immutable");
+
+                            t.HasCheckConstraint("CK_BiddingAwards_Total", "[MerchandiseTotal] > 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAwardItem", b =>
+                {
+                    b.Property<Guid>("BiddingAwardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("BiddingRequestItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SupplierBidId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("SupplierBidItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("BiddingAwardId", "BiddingRequestItemId");
+
+                    b.HasIndex("BiddingRequestItemId")
+                        .IsUnique();
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("SupplierBidId");
+
+                    b.HasIndex("SupplierBidItemId")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("BiddingAwardItems", "dbo", t =>
+                        {
+                            t.HasTrigger("TR_BiddingAwardItems_Immutable");
+
+                            t.HasCheckConstraint("CK_BiddingAwardItems_Amounts", "[Quantity] > 0 AND [UnitPrice] > 0 AND [LineTotal] = [Quantity] * [UnitPrice] AND [RevisionNumber] > 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingExtension", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BiddingRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("ExtendedByBuyerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ExtensionMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ExtensionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("NewEndAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("PreviousEndAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExtendedByBuyerId");
+
+                    b.HasIndex("BiddingRequestId", "ExtensionNumber")
+                        .IsUnique();
+
+                    b.ToTable("BiddingExtensions", "dbo", t =>
+                        {
+                            t.HasTrigger("TR_BiddingExtensions_Immutable");
+
+                            t.HasCheckConstraint("CK_BiddingExtensions_Duration", "[ExtensionMinutes] BETWEEN 1 AND 525600\nAND [NewEndAtUtc] > [PreviousEndAtUtc]\nAND [NewEndAtUtc] = DATEADD(minute, [ExtensionMinutes], [PreviousEndAtUtc])\nAND [CreatedAtUtc] < [PreviousEndAtUtc]");
+
+                            t.HasCheckConstraint("CK_BiddingExtensions_Number", "[ExtensionNumber] > 0");
+
+                            t.HasCheckConstraint("CK_BiddingExtensions_Reason", "LEN(LTRIM(RTRIM([Reason]))) > 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingLifecycleWork", b =>
+                {
+                    b.Property<long>("BiddingRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("ClosureHandled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("NextAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("OpeningHandled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("RemindedDeadlineUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("BiddingRequestId");
+
+                    b.HasIndex("NextAtUtc", "BiddingRequestId")
+                        .HasFilter("[NextAtUtc] IS NOT NULL");
+
+                    b.ToTable("BiddingLifecycleWork", "dbo");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingOrderLink", b =>
+                {
+                    b.Property<Guid>("BiddingAwardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SupplierBusinessName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("BiddingAwardId", "SupplierId");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("BiddingOrderLinks", "dbo", t =>
+                        {
+                            t.HasTrigger("TR_BiddingOrderLinks_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", b =>
                 {
                     b.Property<long>("Id")
@@ -52,6 +309,9 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<DateTimeOffset?>("EndAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ExpiredAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("PublishedAtUtc")
@@ -94,6 +354,8 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.HasIndex("BuyerId", "CreatedAtUtc", "Id")
                         .IsDescending(false, true, true);
 
+                    b.HasIndex("Status", "EndAtUtc", "Id");
+
                     b.ToTable("BiddingRequests", "dbo", t =>
                         {
                             t.HasCheckConstraint("CK_BiddingRequests_Budget", "[TargetBudget] IS NULL OR [TargetBudget] > 0");
@@ -101,6 +363,8 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_BiddingRequests_Cancellation", "([Status] = 4 AND [CancelledAtUtc] IS NOT NULL AND [CancelledAtUtc] >= [PublishedAtUtc]\n    AND [CancellationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([CancellationReason]))) > 0)\nOR ([Status] <> 4 AND [CancelledAtUtc] IS NULL AND [CancellationReason] IS NULL)");
 
                             t.HasCheckConstraint("CK_BiddingRequests_Duration", "[DurationMinutes] IS NULL OR [DurationMinutes] BETWEEN 1 AND 525600");
+
+                            t.HasCheckConstraint("CK_BiddingRequests_Expiration", "[ExpiredAtUtc] IS NULL OR ([Status] = 6 AND [EndAtUtc] IS NOT NULL AND [ExpiredAtUtc] >= [EndAtUtc])");
 
                             t.HasCheckConstraint("CK_BiddingRequests_Publication", "([Status] = 0 AND [SettingsVersionId] IS NULL AND [StartAtUtc] IS NULL\n    AND [EndAtUtc] IS NULL AND [PublishedAtUtc] IS NULL)\nOR ([Status] BETWEEN 1 AND 6 AND [SettingsVersionId] IS NOT NULL\n    AND [DurationMinutes] IS NOT NULL AND [StartAtUtc] IS NOT NULL\n    AND [EndAtUtc] IS NOT NULL AND [PublishedAtUtc] IS NOT NULL\n    AND [StartAtUtc] >= [PublishedAtUtc] AND [EndAtUtc] > [StartAtUtc])");
                         });
@@ -251,6 +515,132 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                             MaximumExtensions = 1,
                             MinimumDurationMinutes = 60,
                             ReminderBeforeMinutes = 30
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBid", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BiddingRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("CurrentRevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Terms")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("WithdrawalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BiddingRequestId", "Status");
+
+                    b.HasIndex("BiddingRequestId", "SupplierId")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId", "CreatedAtUtc", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("SupplierBids", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierBids_Amounts", "[TotalAmount] > 0 AND [CurrentRevisionNumber] > 0");
+
+                            t.HasCheckConstraint("CK_SupplierBids_Withdrawal", "([Status] = 0 AND [WithdrawnAtUtc] IS NULL AND [WithdrawalReason] IS NULL)\nOR ([Status] = 1 AND [WithdrawnAtUtc] IS NOT NULL AND [WithdrawnAtUtc] >= [CreatedAtUtc]\n    AND [WithdrawalReason] IS NOT NULL AND LEN(LTRIM(RTRIM([WithdrawalReason]))) > 0)");
+                        });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBidItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BiddingRequestItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("DeliveryDays")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Specifications")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<long>("SupplierBidId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Terms")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("WarrantyMonths")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BiddingRequestItemId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("SupplierBidId", "BiddingRequestItemId")
+                        .IsUnique();
+
+                    b.ToTable("SupplierBidItems", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierBidItems_Amounts", "[Quantity] > 0 AND [UnitPrice] > 0 AND [LineTotal] = [UnitPrice] * [Quantity]");
+
+                            t.HasCheckConstraint("CK_SupplierBidItems_Delivery", "[DeliveryDays] BETWEEN 1 AND 365");
+
+                            t.HasCheckConstraint("CK_SupplierBidItems_Warranty", "[WarrantyMonths] BETWEEN 0 AND 120");
                         });
                 });
 
@@ -616,11 +1006,11 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
                     b.ToTable("Notifications", "dbo", t =>
                         {
-                            t.HasCheckConstraint("CK_Notifications_NotificationType", "[NotificationType] BETWEEN 1 AND 8");
+                            t.HasCheckConstraint("CK_Notifications_NotificationType", "[NotificationType] BETWEEN 1 AND 9");
 
                             t.HasCheckConstraint("CK_Notifications_ReadState", "([IsRead] = 0 AND [ReadAtUtc] IS NULL) OR ([IsRead] = 1 AND [ReadAtUtc] IS NOT NULL AND [ReadAtUtc] >= [CreatedAtUtc])");
 
-                            t.HasCheckConstraint("CK_Notifications_RelatedEntity", "([RelatedEntityType] IS NULL AND [RelatedEntityId] IS NULL) OR ([RelatedEntityType] IS NOT NULL AND [RelatedEntityType] BETWEEN 1 AND 3 AND [RelatedEntityId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Notifications_RelatedEntity", "([RelatedEntityType] IS NULL AND [RelatedEntityId] IS NULL) OR ([RelatedEntityType] IS NOT NULL AND [RelatedEntityType] BETWEEN 1 AND 4 AND [RelatedEntityId] IS NOT NULL)");
                         });
                 });
 
@@ -715,6 +1105,10 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<decimal>("LineTotal")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -731,12 +1125,14 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
-                    b.HasKey("OrderId", "ProductId");
+                    b.HasKey("OrderId", "ProductId", "LineNumber");
 
                     b.HasIndex("ProductId");
 
                     b.ToTable("OrderItems", "dbo", t =>
                         {
+                            t.HasCheckConstraint("CK_OrderItems_LineNumber", "[LineNumber] >= 0");
+
                             t.HasCheckConstraint("CK_OrderItems_PositiveQuantity", "[Quantity] > 0");
                         });
                 });
@@ -945,6 +1341,10 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("OrderLineNumber")
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
@@ -955,6 +1355,8 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
 
                     b.HasIndex("OrderId", "ProductId")
                         .IsUnique();
+
+                    b.HasIndex("OrderId", "ProductId", "OrderLineNumber");
 
                     b.HasIndex("ProductId", "CreatedAtUtc", "Id")
                         .IsDescending(false, true, true);
@@ -1700,6 +2102,116 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BidRevision", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBid", null)
+                        .WithMany("Revisions")
+                        .HasForeignKey("SupplierBidId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAward", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("AwardedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", null)
+                        .WithMany()
+                        .HasForeignKey("BiddingRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAwardItem", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAward", null)
+                        .WithMany("Items")
+                        .HasForeignKey("BiddingAwardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequestItem", null)
+                        .WithMany()
+                        .HasForeignKey("BiddingRequestItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Product.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBid", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierBidId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBidItem", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierBidItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingExtension", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", null)
+                        .WithMany()
+                        .HasForeignKey("BiddingRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", null)
+                        .WithMany()
+                        .HasForeignKey("ExtendedByBuyerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingLifecycleWork", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", null)
+                        .WithMany()
+                        .HasForeignKey("BiddingRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingOrderLink", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAward", null)
+                        .WithMany("Orders")
+                        .HasForeignKey("BiddingAwardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Order.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", b =>
                 {
                     b.HasOne("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", null)
@@ -1745,6 +2257,44 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("PreviousVersionId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBid", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", "Request")
+                        .WithMany()
+                        .HasForeignKey("BiddingRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBidItem", b =>
+                {
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequestItem", null)
+                        .WithMany()
+                        .HasForeignKey("BiddingRequestItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Product.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBid", null)
+                        .WithMany("Items")
+                        .HasForeignKey("SupplierBidId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Buyer.Buyer", b =>
@@ -1901,8 +2451,8 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Review.Review", b =>
                 {
                     b.HasOne("Ecommerce_Backend.Domain.Entities.Order.OrderItem", null)
-                        .WithOne()
-                        .HasForeignKey("Ecommerce_Backend.Domain.Entities.Review.Review", "OrderId", "ProductId")
+                        .WithMany()
+                        .HasForeignKey("OrderId", "ProductId", "OrderLineNumber")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -2125,9 +2675,23 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingAward", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Orders");
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingRequest", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.SupplierBid", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Category.Category", b =>

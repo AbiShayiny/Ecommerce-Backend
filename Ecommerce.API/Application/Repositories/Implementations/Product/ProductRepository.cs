@@ -504,6 +504,18 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                     product => product.StockQuantity, product => product.StockQuantity - quantity), cancellationToken) == 1;
         }
 
+        public IQueryable<ProductEntity> SupplierBiddingProducts(int supplierId, int[] eligibleCategoryIds)
+        {
+            var suppliers = MarketplaceSupplierIds(DateTimeOffset.UtcNow);
+            return BiddingCatalogue(eligibleCategoryIds).Where(product => product.SupplierId == supplierId &&
+                product.StockQuantity > 0 && suppliers.Contains(product.SupplierId));
+        }
+
+        public IQueryable<ProductEntity> BiddingCatalogue(int[] eligibleCategoryIds) =>
+            PublicProducts().Where(product => EF.Constant(eligibleCategoryIds).Contains(product.CategoryId) &&
+                _dbContext.Set<Ecommerce_Backend.Domain.Entities.Supplier.SupplierCategory>().Any(category =>
+                    category.SupplierId == product.SupplierId && category.CategoryId == product.CategoryId));
+
         private IQueryable<ProductEntity> PublicProducts() => _dbContext.Set<ProductEntity>()
             .AsNoTracking()
             .Where(product => product.Status == ProductStatus.Published
@@ -511,11 +523,13 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
 
         private IQueryable<ProductEntity> PubliclyVisibleProducts(int[] eligibleCategoryIds)
         {
-            var now = DateTimeOffset.UtcNow;
+            var suppliers = MarketplaceSupplierIds(DateTimeOffset.UtcNow);
             return PublicProducts().Where(product =>
-                EF.Constant(eligibleCategoryIds).Contains(product.CategoryId) &&
-                _dbContext.Suppliers.Any(supplier =>
-                    supplier.Id == product.SupplierId &&
+                EF.Constant(eligibleCategoryIds).Contains(product.CategoryId) && suppliers.Contains(product.SupplierId));
+        }
+
+        public IQueryable<int> MarketplaceSupplierIds(DateTimeOffset now) =>
+            _dbContext.Suppliers.Where(supplier =>
                     supplier.ApprovalStatus == SupplierApprovalStatus.Approved &&
                     supplier.ApplicationUser.IsActive &&
                     (!supplier.ApplicationUser.LockoutEnabled ||
@@ -525,7 +539,6 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                      join role in _dbContext.Roles on membership.RoleId equals role.Id
                      where membership.UserId == supplier.ApplicationUserId &&
                            EF.Functions.Collate(role.Name!, "Latin1_General_100_BIN2") == UserRoles.Supplier
-                     select membership).Any()));
-        }
+                     select membership).Any()).Select(supplier => supplier.Id);
     }
 }
