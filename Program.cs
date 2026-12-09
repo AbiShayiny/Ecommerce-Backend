@@ -61,6 +61,12 @@ using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Implementations.Buyer;
 using Ecommerce_Backend.Application.Services.Implementations.Chatbot;
 using Ecommerce_Backend.Application.Services.Implementations.Notification;
+using Ecommerce_Backend.Application.DTOs.Bidding;
+using Ecommerce_Backend.Application.Repositories.Implementations.Bidding;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Bidding;
+using Ecommerce_Backend.Application.Services.Implementations.Bidding;
+using Ecommerce_Backend.Application.Services.Interfaces.Bidding;
+using Ecommerce_Backend.Application.Validators.Bidding;
 using Ecommerce_Backend.Application.Services.Implementations.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Admin;
@@ -305,8 +311,7 @@ namespace Ecommerce_Backend
                 options.User.RequireUniqueEmail = true;
             })
                 .AddRoles<IdentityRole<Guid>>()
-                .AddEntityFrameworkStores<ApplicationDbContext>()
-                .AddSignInManager();
+                .AddEntityFrameworkStores<ApplicationDbContext>();
 
             if (resetAdminPassword)
             {
@@ -330,8 +335,6 @@ namespace Ecommerce_Backend
             }
 
             builder.Services.AddScoped<IdentityRoleSeeder>();
-            builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
-            builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
 
             if (seedRoles)
             {
@@ -345,8 +348,14 @@ namespace Ecommerce_Backend
             builder.Services.AddScoped<IAuthSessionService>(provider =>
                 provider.GetRequiredService<AuthSessionService>());
 
-            AddJwtAuthentication(builder.Services, builder.Configuration);
-            builder.Services.AddAuthorization();
+            if (!seedRoles)
+            {
+                identity.AddSignInManager();
+                builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
+                builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
+                AddJwtAuthentication(builder.Services, builder.Configuration);
+                builder.Services.AddAuthorization();
+            }
 
             // Add services to the container.
             builder.Services.AddControllers();
@@ -399,6 +408,17 @@ namespace Ecommerce_Backend
                 builder.Services.AddDataProtection();
                 builder.Services.AddScoped<INotificationQueryService, NotificationQueryService>();
                 builder.Services.AddScoped<INotificationWriteService, NotificationWriteService>();
+                builder.Services.AddScoped<IBiddingSettingsRepository, BiddingSettingsRepository>();
+                builder.Services.AddScoped<IBiddingSettingsService, BiddingSettingsService>();
+                builder.Services.AddScoped<IBiddingRequestRepository, BiddingRequestRepository>();
+                builder.Services.AddScoped<IBiddingRequestService, BiddingRequestService>();
+                builder.Services.AddScoped<AdminBiddingReadService>();
+                builder.Services.AddScoped<BiddingNotificationWriter>();
+                builder.Services.AddScoped<BiddingLifecycleProcessor>();
+                builder.Services.AddHostedService<BiddingLifecycleWorker>();
+                builder.Services.AddScoped<ISupplierBidRepository, SupplierBidRepository>();
+                builder.Services.AddScoped<SupplierBidService>();
+                builder.Services.AddScoped<IValidator<UpdateBiddingSettingsRequest>, UpdateBiddingSettingsRequestValidator>();
                 builder.Services.AddScoped<IGoogleChallengeService, GoogleChallengeService>();
                 builder.Services.Configure<GoogleAuthOptions>(
                     builder.Configuration.GetSection(GoogleAuthOptions.SectionName));

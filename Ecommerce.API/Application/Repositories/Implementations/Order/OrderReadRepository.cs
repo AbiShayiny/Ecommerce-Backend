@@ -111,9 +111,13 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
         .SingleOrDefaultAsync(cancellationToken);
 
     internal IQueryable<OrderDetailsResponse> OwnedDetails(Guid orderId, Guid buyerUserId) =>
-        (from order in dbContext.Orders.AsNoTracking()
+        OwnedDetails(buyerUserId, dbContext.Orders.Where(order => order.Id == orderId));
+
+    internal IQueryable<OrderDetailsResponse> OwnedDetails(Guid buyerUserId, IQueryable<OrderEntity>? source = null) =>
+        (from order in (source ?? dbContext.Orders).AsNoTracking()
          join supplier in dbContext.Suppliers.AsNoTracking() on order.SupplierId equals supplier.Id
-         where order.Id == orderId && order.BuyerUserId == buyerUserId
+         where order.BuyerUserId == buyerUserId
+         orderby order.SupplierId, order.Id
          select new OrderDetailsResponse(
              order.Id,
              supplier.Id,
@@ -123,7 +127,7 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
              order.Currency,
              order.Payment == null ? null : new OrderPaymentDetailsResponse(
                  order.Payment.Method, order.Payment.Status, order.Payment.AmountDue, order.Payment.ConfirmedAtUtc),
-             order.Items.OrderBy(item => item.ProductId).Select(item => new OrderItemResponse(
+             order.Items.OrderBy(item => item.ProductId).ThenBy(item => item.LineNumber).Select(item => new OrderItemResponse(
                  item.ProductId, item.ProductName, item.Quantity, item.UnitPrice, item.LineTotal)).ToList(),
              order.CreatedAtUtc.HasValue ? order.CreatedAtUtc.Value.UtcDateTime : null,
              OrderEntity.GetFulfillmentProgress(order.IsPickupEnrolled, order.PreparingAtUtc, order.ReadyAtUtc, order.CollectedAtUtc).ToString(),

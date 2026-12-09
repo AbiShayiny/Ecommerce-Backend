@@ -223,7 +223,7 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
         Assert.Equal(fixture.DatabaseName, connection.InitialCatalog);
         var appliedMigrations = await db.Database.GetAppliedMigrationsAsync();
         Assert.Contains(Api15Migration, appliedMigrations);
-        Assert.Equal(Api16Migration, appliedMigrations.Last());
+        Assert.Contains(Api16Migration, appliedMigrations);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
 
@@ -292,7 +292,7 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
             await migrator.MigrateAsync();
         }
 
-        Assert.Equal(Api16Migration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(db.Database.GetMigrations().ToArray(), (await db.Database.GetAppliedMigrationsAsync()).ToArray());
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

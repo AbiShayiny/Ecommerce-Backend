@@ -1,4 +1,5 @@
 using System;
+using Ecommerce_Backend.Domain.Entities.Bidding;
 using Ecommerce_Backend.Domain.Entities.Buyer;
 using Ecommerce_Backend.Domain.Entities.Cart;
 using Ecommerce_Backend.Domain.Entities.Chatbot;
@@ -37,6 +38,16 @@ public sealed class ApplicationDbContext
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
+    public DbSet<ReverseBiddingSettingsVersion> ReverseBiddingSettingsVersions => Set<ReverseBiddingSettingsVersion>();
+    public DbSet<BiddingRequest> BiddingRequests => Set<BiddingRequest>();
+    public DbSet<BiddingExtension> BiddingExtensions => Set<BiddingExtension>();
+    public DbSet<BiddingRequestItem> BiddingRequestItems => Set<BiddingRequestItem>();
+    public DbSet<SupplierBid> SupplierBids => Set<SupplierBid>();
+    public DbSet<SupplierBidItem> SupplierBidItems => Set<SupplierBidItem>();
+    public DbSet<BidRevision> BidRevisions => Set<BidRevision>();
+    public DbSet<BiddingAward> BiddingAwards => Set<BiddingAward>();
+    public DbSet<BiddingOrderLink> BiddingOrderLinks => Set<BiddingOrderLink>();
+    public DbSet<BiddingLifecycleWork> BiddingLifecycleWork => Set<BiddingLifecycleWork>();
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
     public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();

@@ -5,6 +5,10 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
 {
     public interface IProductRepository
     {
+        IQueryable<ProductEntity> SupplierBiddingProducts(int supplierId, int[] eligibleCategoryIds);
+        IQueryable<ProductEntity> BiddingCatalogue(int[] eligibleCategoryIds);
+        IQueryable<int> MarketplaceSupplierIds(DateTimeOffset now);
+
         /// <summary>
         /// Saves the complete draft and its specifications atomically and returns the persisted aggregate
         /// with database-generated IDs. The shared unit of work determines the save and transaction boundary.
@@ -30,6 +34,10 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             int productId,
             int[] eligibleCategoryIds,
             CancellationToken cancellationToken);
+
+        /// <summary>Returns product-to-category mappings for publicly visible reference products.</summary>
+        Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
+            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken);
 
         /// <summary>
         /// Returns only the database-owned storage key for one Approved image attached to a

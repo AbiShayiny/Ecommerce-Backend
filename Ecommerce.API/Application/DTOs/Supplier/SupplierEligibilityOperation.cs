@@ -5,5 +5,6 @@ public enum SupplierEligibilityOperation
     AccessOwnProfile,
     UpdateOwnProfile,
     CreateProduct,
-    Reapply
+    Reapply,
+    ParticipateInBidding
 }
