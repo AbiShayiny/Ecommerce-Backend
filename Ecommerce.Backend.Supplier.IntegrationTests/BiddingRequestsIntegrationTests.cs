@@ -121,6 +121,14 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
             Assert.Equal("publish", receipt.Action);
             Assert.Null(receipt.AwardId);
             Assert.NotNull(receipt.ResponseJson);
+            var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { action = "publish", id, rowVersion = draft.RowVersion }));
+            using var lookup = new HttpRequestMessage(HttpMethod.Get, $"/api/bidding/operations/{operationId:D}?requestId={id}&action=publish");
+            lookup.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", buyer);
+            lookup.Headers.Add("Bidding-Intent-Hash", Convert.ToHexString(hash));
+            using var found = await fixture.Client.SendAsync(lookup);
+            Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+            var body = await found.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.Equal(draft.Id, body.GetProperty("result").GetProperty("id").GetString());
         }
         Assert.Equal(id.ToString(System.Globalization.CultureInfo.InvariantCulture), published.Id);
 
@@ -131,6 +139,7 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Assert.Equal(published.Id, extension.BiddingRequestId);
         var recoveredExtension = await Read<BiddingExtensionResponseV2>(HttpStatusCode.OK, HttpMethod.Post, extendPath, buyer,
             new { operationId = extendOperationId, rowVersion = published.RowVersion, extensionMinutes = 10, reason = "Synthetic extension" });
+        await BiddingReceiptAssertions.Verify(fixture, extendOperationId, id, "extend", buyer);
         Assert.Equal(extension.NewEndAtUtc, recoveredExtension.NewEndAtUtc);
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, extendPath, buyer,
             new { operationId = extendOperationId, rowVersion = published.RowVersion, extensionMinutes = 11, reason = "Synthetic extension" });
@@ -142,6 +151,7 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
             new { operationId = cancelOperationId, rowVersion = extension.RowVersion, reason = "Synthetic cancellation" });
         Assert.Equal(published.Id, cancelled.Id);
         Assert.Equal("Cancelled", cancelled.Status.ToString());
+        await BiddingReceiptAssertions.Verify(fixture, cancelOperationId, id, "cancel", buyer);
         var replay = await Read<BiddingRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Post,
             $"{Route}/v2/{published.Id}/cancel", buyer,
             new { operationId = cancelOperationId, rowVersion = extension.RowVersion, reason = "Synthetic cancellation" });

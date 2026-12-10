@@ -92,6 +92,7 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
         var receipt = await db.BiddingOperationReceipts.SingleAsync(row => row.OperationId == input.OperationId);
         Assert.Equal(award.AwardId, receipt.AwardId);
         Assert.Equal(request.Id, receipt.BiddingRequestId);
+        await BiddingReceiptAssertions.Verify(fixture, input.OperationId, request.Id, "award", buyer.Token);
         var historical = await Read<BiddingAwardResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer.Token);
         Assert.Equal(award.AwardId, historical.AwardId);
         Assert.Equal(award.MerchandiseTotal, historical.MerchandiseTotal);
