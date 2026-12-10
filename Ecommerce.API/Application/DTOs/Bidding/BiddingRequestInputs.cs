@@ -121,6 +121,7 @@ public sealed record SaveBiddingDraftV2 : IValidatableObject
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PublishBiddingDraft
 {
+    [Required] public Guid OperationId { get; init; }
     [Required, MinLength(8), MaxLength(8)]
     public byte[]? RowVersion { get; init; }
 }
@@ -128,6 +129,7 @@ public sealed record PublishBiddingDraft
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CancelBiddingRequest
 {
+    [Required] public Guid OperationId { get; init; }
     [Required, MinLength(8), MaxLength(8)]
     public byte[]? RowVersion { get; init; }
 

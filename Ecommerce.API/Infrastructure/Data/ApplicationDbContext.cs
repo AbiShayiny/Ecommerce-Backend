@@ -46,6 +46,7 @@ public sealed class ApplicationDbContext
     public DbSet<SupplierBidItem> SupplierBidItems => Set<SupplierBidItem>();
     public DbSet<BidRevision> BidRevisions => Set<BidRevision>();
     public DbSet<BiddingAward> BiddingAwards => Set<BiddingAward>();
+    public DbSet<BiddingOperationReceipt> BiddingOperationReceipts => Set<BiddingOperationReceipt>();
     public DbSet<BiddingOrderLink> BiddingOrderLinks => Set<BiddingOrderLink>();
     public DbSet<BiddingLifecycleWork> BiddingLifecycleWork => Set<BiddingLifecycleWork>();
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();

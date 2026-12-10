@@ -9,6 +9,9 @@ namespace Ecommerce_Backend.Application.DTOs.Bidding;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ConfirmBiddingAward
 {
+    [Required]
+    public Guid OperationId { get; init; }
+
     [Required, MinLength(8), MaxLength(8)]
     public byte[]? RequestRowVersion { get; init; }
 

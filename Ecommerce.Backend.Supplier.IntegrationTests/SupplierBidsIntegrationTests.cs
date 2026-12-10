@@ -66,6 +66,54 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
     }
 
     [Fact]
+    public async Task VersionTwoOfferMutationsPreserveExactIdsOwnershipAndExpectedVersions()
+    {
+        var buyer = await BuyerToken();
+        var supplier = await NewSupplier();
+        var other = await NewSupplier();
+        var product = await AddProduct(supplier.Id, fixture.RegistrationCategoryId, 10);
+        var request = await Publish(buyer, await NewRequest(buyer));
+        var requestId = request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var requirementId = request.Items[0].Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var input = new SaveSupplierBidV2
+        { OperationId = Guid.NewGuid(),
+            Terms = "Synthetic terms",
+            Items = [new SupplierBidItemInputV2 { BiddingRequestItemId = requirementId, ProductId = product,
+                Quantity = request.Items[0].Quantity, UnitPrice = 20.50m, WarrantyMonths = 12, DeliveryDays = 4,
+                Specifications = "Synthetic item", Terms = "Synthetic line" }]
+        };
+        var created = await Read<SupplierBidResponseV2>(HttpStatusCode.Created, HttpMethod.Post,
+            $"{Requests}/v2/{requestId}/bids", supplier.Token, input);
+        var recoveredSubmission = await Read<SupplierBidResponseV2>(HttpStatusCode.Created, HttpMethod.Post,
+            $"{Requests}/v2/{requestId}/bids", supplier.Token, input);
+        Assert.Equal(created.Id, recoveredSubmission.Id);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Requests}/v2/{requestId}/bids", supplier.Token,
+            input with { Terms = "Changed payload" });
+        Assert.Equal(requestId, created.BiddingRequestId);
+        Assert.Equal(requirementId, Assert.Single(created.Items).BiddingRequestItemId);
+        var bidId = created.Id;
+        var revisePath = $"{Bids}/v2/{bidId}";
+        var revise = input with { OperationId = Guid.NewGuid(), RowVersion = created.RowVersion, RevisionReason = "Synthetic revision",
+            Items = [input.Items[0] with { UnitPrice = 22.25m }] };
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Put, revisePath, other.Token, revise);
+        var revised = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Put, revisePath, supplier.Token, revise);
+        Assert.Equal(bidId, revised.Id);
+        Assert.Equal(requestId, revised.BiddingRequestId);
+        Assert.Equal(44.50m, revised.TotalAmount);
+        var recoveredRevision = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Put, revisePath, supplier.Token, revise);
+        Assert.Equal(revised.Id, recoveredRevision.Id);
+
+        var withdrawPath = $"{Bids}/v2/{bidId}/withdraw";
+        var withdraw = new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = revised.RowVersion, Reason = "Synthetic withdrawal" };
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Post, withdrawPath, other.Token, withdraw);
+        var withdrawn = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Post, withdrawPath, supplier.Token, withdraw);
+        Assert.Equal(bidId, withdrawn.Id);
+        Assert.Equal("Withdrawn", withdrawn.Status.ToString());
+        var recoveredWithdrawal = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Post, withdrawPath, supplier.Token, withdraw);
+        Assert.Equal(withdrawn.Id, recoveredWithdrawal.Id);
+    }
+
+    [Fact]
     public async Task ComparisonRequiresOwnershipAndOnlyAllowsEffectivelyOpenOrClosedRequests()
     {
         var owner = await BuyerToken();
@@ -113,7 +161,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var partial = await Submit(partialSupplier.Token, request, [QuoteItem(first, partialProduct)]);
         var revised = await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Put, $"{Bids}/{partial.Id}",
             partialSupplier.Token, new SaveSupplierBid
-            {
+            { OperationId = Guid.NewGuid(),
                 RowVersion = partial.RowVersion, Terms = "Revised terms",
                 Items = [QuoteItem(second, partialProduct) with { UnitPrice = 30.75m, WarrantyMonths = 24, DeliveryDays = 7 }]
             });
@@ -121,7 +169,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
             [QuoteItem(first, completeProduct), QuoteItem(second, completeProduct)]);
         var withdrawn = await Submit(withdrawnSupplier.Token, request, [QuoteItem(first, withdrawnProduct)]);
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{withdrawn.Id}/withdraw", withdrawnSupplier.Token,
-            new WithdrawSupplierBid { RowVersion = withdrawn.RowVersion, Reason = "No capacity" });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = withdrawn.RowVersion, Reason = "No capacity" });
 
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -285,7 +333,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var aBid = await Submit(a.Token, request,
             [QuoteItem(first, aProduct) with { UnitPrice = 25 }, QuoteItem(second, aProduct) with { UnitPrice = 20 }]);
         await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Put, $"{Bids}/{aBid.Id}", a.Token,
-            new SaveSupplierBid { RowVersion = aBid.RowVersion, Terms = "Private diagnostic marker",
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), RowVersion = aBid.RowVersion, Terms = "Private diagnostic marker",
                 Items = [QuoteItem(first, aProduct) with { UnitPrice = 20 }, QuoteItem(second, aProduct) with { UnitPrice = 20 }] });
         var bBid = await Submit(b.Token, request,
             [QuoteItem(first, bProduct) with { UnitPrice = 40, WarrantyMonths = 24, DeliveryDays = 2 },
@@ -295,7 +343,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var withdrawnBid = await Submit(withdrawn.Token, request,
             [QuoteItem(first, withdrawnProduct) with { UnitPrice = 1, WarrantyMonths = 120, DeliveryDays = 1 }]);
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{withdrawnBid.Id}/withdraw", withdrawn.Token,
-            new WithdrawSupplierBid { RowVersion = withdrawnBid.RowVersion, Reason = "No capacity" });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = withdrawnBid.RowVersion, Reason = "No capacity" });
 
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -493,7 +541,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var second = request.Items[1];
         var bid = await Submit(owner.Token, request, [QuoteItem(first, ownProduct), QuoteItem(second, ownProduct)]);
         var revised = await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Put, $"{Bids}/{bid.Id}", owner.Token,
-            new SaveSupplierBid { RowVersion = bid.RowVersion,
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), RowVersion = bid.RowVersion,
                 Items = [QuoteItem(first, ownProduct) with { UnitPrice = 35 }, QuoteItem(second, ownProduct) with { UnitPrice = 35 }] });
         await Submit(competitorA.Token, request,
             [QuoteItem(first, aProduct) with { UnitPrice = 19.23m }, QuoteItem(second, aProduct) with { UnitPrice = 19.23m }]);
@@ -552,7 +600,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(before, await Snapshot());
 
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{b.Id}/withdraw", competitorB.Token,
-            new WithdrawSupplierBid { RowVersion = b.RowVersion, Reason = "No capacity" });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = b.RowVersion, Reason = "No capacity" });
         await Expect(HttpStatusCode.Conflict, HttpMethod.Get, $"{Bids}/{b.Id}/ranking-feedback", competitorB.Token);
         var smaller = await Read<SupplierRankingFeedbackResponse>(HttpStatusCode.OK, HttpMethod.Get, feedbackPath, owner.Token);
         Assert.True(smaller.FeedbackAvailable);
@@ -622,13 +670,13 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
             var service = ActivatorUtilities.CreateInstance<SupplierBidService>(services, new DeadlineClock(request.EndAtUtc!.Value));
             var result = operation switch
             {
-                "submit" => await service.SubmitAsync(supplier.Id, request.Id, new SaveSupplierBid { Items = [item] },
+                "submit" => await service.SubmitAsync(supplier.Id, request.Id, new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [item] },
                     principal, account, default),
                 "revise" => await service.ReviseAsync(supplier.Id, original!.Id,
-                    new SaveSupplierBid { Items = [item with { UnitPrice = 50 }], RowVersion = original.RowVersion },
+                    new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [item with { UnitPrice = 50 }], RowVersion = original.RowVersion },
                     principal, account, default),
                 _ => await service.WithdrawAsync(supplier.Id, original!.Id,
-                    new WithdrawSupplierBid { Reason = "Withdraw", RowVersion = original.RowVersion },
+                    new WithdrawSupplierBid { OperationId = Guid.NewGuid(), Reason = "Withdraw", RowVersion = original.RowVersion },
                     principal, account, default)
             };
             Assert.Equal(SupplierBidOutcome.Conflict, result.Outcome);
@@ -837,11 +885,11 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
             [first, first], [first, second with { ProductId = product }],
             [first with { UnitPrice = BiddingRequest.MaximumBudget }]
         })
-            await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, path, supplier.Token, new SaveSupplierBid { Items = invalid });
+            await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, path, supplier.Token, new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = invalid });
 
         var excessive = await Publish(buyer, await NewRequest(buyer, [Requirement(category) with { Quantity = 4 }]));
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, $"{Requests}/{excessive.Id}/bids", supplier.Token,
-            new SaveSupplierBid { Items = [QuoteItem(excessive.Items[0], product)] });
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [QuoteItem(excessive.Items[0], product)] });
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, path, supplier.Token, new { items = new[] { first }, supplierId = 70 });
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, path, supplier.Token, new { items = new[] { first }, totalAmount = 0 });
 
@@ -849,7 +897,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(61.50m, multi.TotalAmount);
         Assert.Equal(new[] { 41m, 20.50m }, multi.Items.Select(item => item.LineTotal));
         Assert.Equal(1, multi.RevisionNumber);
-        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, path, supplier.Token, new SaveSupplierBid { Items = [first] });
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, path, supplier.Token, new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [first] });
         var partial = await Submit(otherSupplier.Token, request, [QuoteItem(request.Items[1], foreign)]);
         Assert.Single(partial.Items);
 
@@ -859,9 +907,9 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
             Bids + "?status=Active&pageSize=1", supplier.Token);
         Assert.Equal(multi.Id, Assert.Single(own.Items).Id);
         await Expect(HttpStatusCode.NotFound, HttpMethod.Put, $"{Bids}/{multi.Id}", otherSupplier.Token,
-            new SaveSupplierBid { Items = [first], RowVersion = multi.RowVersion });
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [first], RowVersion = multi.RowVersion });
         await Expect(HttpStatusCode.NotFound, HttpMethod.Post, $"{Bids}/{multi.Id}/withdraw", otherSupplier.Token,
-            new WithdrawSupplierBid { RowVersion = multi.RowVersion, Reason = "Other supplier" });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = multi.RowVersion, Reason = "Other supplier" });
 
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -887,7 +935,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var initial = await Submit(supplier.Token, request, [first, second]);
         await Cancel(buyer, request, HttpStatusCode.Conflict);
         var edit = new SaveSupplierBid
-        {
+        { OperationId = Guid.NewGuid(),
             Items = [second with { UnitPrice = 30 }], RowVersion = initial.RowVersion, Terms = "Updated terms",
             RevisionReason = "Removed first item"
         };
@@ -901,8 +949,9 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(1, await db.BidRevisions.CountAsync(row => row.SupplierBidId == initial.Id));
         await db.Set<Product>().Where(row => row.Id == product)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.StockQuantity, 20));
+        var concurrentEdit = edit with { OperationId = Guid.NewGuid(), Terms = "Concurrent terms" };
         var attempts = await Task.WhenAll(Send(HttpMethod.Put, $"{Bids}/{initial.Id}", supplier.Token, edit),
-            Send(HttpMethod.Put, $"{Bids}/{initial.Id}", supplier.Token, edit with { Terms = "Concurrent terms" }));
+            Send(HttpMethod.Put, $"{Bids}/{initial.Id}", supplier.Token, concurrentEdit));
         using var response1 = attempts[0];
         using var response2 = attempts[1];
         var winner = Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.OK);
@@ -911,11 +960,13 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(2, revised.RevisionNumber);
         Assert.Equal(60m, revised.TotalAmount);
         Assert.Equal(second.BiddingRequestItemId, Assert.Single(revised.Items).BiddingRequestItemId);
-        await Expect(HttpStatusCode.Conflict, HttpMethod.Put, $"{Bids}/{initial.Id}", supplier.Token, edit);
+        var committedEdit = response1.StatusCode == HttpStatusCode.OK ? edit : concurrentEdit;
+        var replayedEdit = await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Put, $"{Bids}/{initial.Id}", supplier.Token, committedEdit);
+        Assert.Equal(revised.Id, replayedEdit.Id);
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, $"{Bids}/{initial.Id}/withdraw", supplier.Token,
-            new WithdrawSupplierBid { RowVersion = revised.RowVersion, Reason = " " });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = revised.RowVersion, Reason = " " });
         var withdrawn = await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{initial.Id}/withdraw",
-            supplier.Token, new WithdrawSupplierBid { RowVersion = revised.RowVersion, Reason = " No capacity " });
+            supplier.Token, new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = revised.RowVersion, Reason = " No capacity " });
         Assert.Equal(SupplierBidStatus.Withdrawn, withdrawn.Status);
         Assert.Equal("No capacity", withdrawn.WithdrawalReason);
         Assert.NotNull(withdrawn.WithdrawnAtUtc);
@@ -924,7 +975,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         await Expect(HttpStatusCode.Conflict, HttpMethod.Put, $"{Bids}/{initial.Id}", supplier.Token,
             edit with { RowVersion = withdrawn.RowVersion });
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Requests}/{request.Id}/bids", supplier.Token,
-            new SaveSupplierBid { Items = [first] });
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [first] });
         await Cancel(buyer, request, HttpStatusCode.OK);
 
         var history = await db.BidRevisions.Where(row => row.SupplierBidId == initial.Id)
@@ -983,7 +1034,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(before, await Snapshot());
 
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{bid.Id}/withdraw", supplier.Token,
-            new WithdrawSupplierBid { RowVersion = bid.RowVersion, Reason = "No capacity" });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = bid.RowVersion, Reason = "No capacity" });
         var withdrawn = await Read<BiddingLifecycleResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
         Assert.Equal(new BiddingLifecycleQuotationCounts(0, 1), withdrawn.Quotations);
         Assert.True(withdrawn.Actions.CanCancel);
@@ -1007,9 +1058,9 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var supplier = await NewSupplier();
         var product = await AddProduct(supplier.Id, fixture.RegistrationCategoryId, 10);
         var racing = await Publish(buyer, await NewRequest(buyer));
-        var quote = new SaveSupplierBid { Items = [QuoteItem(racing.Items[0], product)] };
+        var quote = new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [QuoteItem(racing.Items[0], product)] };
         var submit = Send(HttpMethod.Post, $"{Requests}/{racing.Id}/bids", supplier.Token, quote);
-        var cancel = Send(HttpMethod.Post, $"{Buyer}/{racing.Id}/cancel", buyer, new { racing.RowVersion, reason = "Buyer changed plans" });
+        var cancel = Send(HttpMethod.Post, $"{Buyer}/{racing.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), racing.RowVersion, reason = "Buyer changed plans" });
         await Task.WhenAll(submit, cancel);
         using var bidResponse = await submit;
         using var cancelResponse = await cancel;
@@ -1028,23 +1079,26 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(cancelResponse.StatusCode == HttpStatusCode.OK, racedRequest.Status == BiddingRequestStatus.Cancelled);
 
         var concurrent = await Publish(buyer, await NewRequest(buyer));
-        var input = new SaveSupplierBid { Items = [QuoteItem(concurrent.Items[0], product)] };
+        var input = new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [QuoteItem(concurrent.Items[0], product)] };
         var submissions = await Task.WhenAll(Send(HttpMethod.Post, $"{Requests}/{concurrent.Id}/bids", supplier.Token, input),
             Send(HttpMethod.Post, $"{Requests}/{concurrent.Id}/bids", supplier.Token, input));
         using var first = submissions[0];
         using var second = submissions[1];
-        var accepted = Assert.Single(submissions, response => response.StatusCode == HttpStatusCode.Created);
-        Assert.Single(submissions, response => response.StatusCode == HttpStatusCode.Conflict);
-        var bid = (await accepted.Content.ReadFromJsonAsync<SupplierBidResponse>())!;
+        Assert.All(submissions, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        var bodies = await Task.WhenAll(submissions.Select(response => response.Content.ReadFromJsonAsync<SupplierBidResponse>()));
+        Assert.Equal(bodies[0]!.Id, bodies[1]!.Id);
+        var bid = bodies[0]!;
         await Expire(concurrent.Id);
         await Expect(HttpStatusCode.Conflict, HttpMethod.Put, $"{Bids}/{bid.Id}", supplier.Token, input with { RowVersion = bid.RowVersion });
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Bids}/{bid.Id}/withdraw", supplier.Token,
-            new WithdrawSupplierBid { RowVersion = bid.RowVersion, Reason = "Late" });
-        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Requests}/{concurrent.Id}/bids", supplier.Token, input);
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = bid.RowVersion, Reason = "Late" });
+        var recoveredSubmission = await Read<SupplierBidResponse>(HttpStatusCode.Created, HttpMethod.Post,
+            $"{Requests}/{concurrent.Id}/bids", supplier.Token, input);
+        Assert.Equal(bid.Id, recoveredSubmission.Id);
 
         var future = await Publish(buyer, await NewRequest(buyer, start: DateTimeOffset.UtcNow.AddHours(12)));
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Requests}/{future.Id}/bids", supplier.Token,
-            new SaveSupplierBid { Items = [QuoteItem(future.Items[0], product)] });
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = [QuoteItem(future.Items[0], product)] });
     }
 
     private BiddingRequestItemInput Requirement(int category) =>
@@ -1117,14 +1171,14 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
                 Items = items ?? [Requirement(fixture.RegistrationCategoryId)], RequestedStartAtUtc = start });
 
     private Task<BiddingRequestResponse> Publish(string token, BiddingRequestResponse draft) =>
-        Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Buyer}/{draft.Id}/publish", token, new { draft.RowVersion });
+        Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Buyer}/{draft.Id}/publish", token, new { operationId = Guid.NewGuid(), draft.RowVersion });
 
     private Task Cancel(string buyer, BiddingRequestResponse request, HttpStatusCode expected) =>
-        Expect(expected, HttpMethod.Post, $"{Buyer}/{request.Id}/cancel", buyer, new { request.RowVersion, reason = "Changed plans" });
+        Expect(expected, HttpMethod.Post, $"{Buyer}/{request.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), request.RowVersion, reason = "Changed plans" });
 
     private Task<SupplierBidResponse> Submit(string supplier, BiddingRequestResponse request, SupplierBidItemInput[] items) =>
         Read<SupplierBidResponse>(HttpStatusCode.Created, HttpMethod.Post, $"{Requests}/{request.Id}/bids",
-            supplier, new SaveSupplierBid { Items = items, Terms = "Net 30" });
+            supplier, new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = items, Terms = "Net 30" });
 
     private async Task<T> Read<T>(HttpStatusCode expected, HttpMethod method, string path, string token, object? body = null)
     {

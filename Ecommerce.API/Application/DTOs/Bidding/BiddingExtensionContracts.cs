@@ -7,6 +7,7 @@ namespace Ecommerce_Backend.Application.DTOs.Bidding;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ExtendBiddingRequest
 {
+    [Required] public Guid OperationId { get; init; }
     [Range(1, ReverseBiddingSettingsVersion.MaximumAllowedMinutes)]
     public int ExtensionMinutes { get; init; }
 

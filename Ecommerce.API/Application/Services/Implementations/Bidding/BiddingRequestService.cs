@@ -7,6 +7,8 @@ using Ecommerce_Backend.Application.Services.Interfaces.Category;
 using Ecommerce_Backend.Domain.Entities.Bidding;
 using Ecommerce_Backend.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Ecommerce_Backend.Application.Services.Implementations.Bidding;
 
@@ -180,7 +182,26 @@ public sealed partial class BiddingRequestService(
     public async Task<BiddingExtensionResult> ExtendAsync(int buyerId, long id, ExtendBiddingRequest input,
         CancellationToken cancellationToken)
     {
+        if (input.OperationId == Guid.Empty || input.RowVersion is not { Length: 8 })
+            return new(BiddingRequestOutcome.Invalid, Error: "A non-empty operation ID and valid row version are required.");
         await using var transaction = await repository.BeginWriteAsync(cancellationToken);
+        var actorId = await db.Buyers.Where(row => row.Id == buyerId).Select(row => row.ApplicationUserId).SingleOrDefaultAsync(cancellationToken);
+        if (actorId == Guid.Empty) return new(BiddingRequestOutcome.Missing);
+        var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            action = "extend", id, input.RowVersion, input.ExtensionMinutes, reason = input.Reason.Trim()
+        }));
+        var receipt = await db.BiddingOperationReceipts.FromSqlInterpolated($"SELECT * FROM dbo.BiddingOperationReceipts WITH (UPDLOCK, HOLDLOCK) WHERE OperationId = {input.OperationId}")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (receipt is not null)
+        {
+            if (receipt.BuyerUserId != actorId || receipt.BiddingRequestId != id || receipt.Action != "extend" || receipt.ResponseJson is null ||
+                !CryptographicOperations.FixedTimeEquals(receipt.RequestHash, hash))
+                return new(BiddingRequestOutcome.Conflict, Error: "The operation ID was already used for another request.");
+            var prior = JsonSerializer.Deserialize<BiddingExtensionResponse>(receipt.ResponseJson);
+            return prior is null ? new(BiddingRequestOutcome.Conflict, Error: "The saved operation receipt could not be verified.") :
+                new(BiddingRequestOutcome.Success, prior);
+        }
         var request = await repository.FindAsync(buyerId, id, true, cancellationToken);
         if (request is null)
             return new(BiddingRequestOutcome.Missing);
@@ -226,6 +247,12 @@ public sealed partial class BiddingRequestService(
             if (clock.GetUtcNow() >= previous)
                 return new(BiddingRequestOutcome.Conflict, Error: "The bidding request closed before the extension could be committed.");
 
+            db.BiddingOperationReceipts.Add(new BiddingOperationReceipt
+            {
+                OperationId = input.OperationId, BuyerUserId = actorId, BiddingRequestId = id, RequestHash = hash,
+                Action = "extend", ResponseJson = JsonSerializer.Serialize(response), CompletedAtUtc = clock.GetUtcNow().ToUniversalTime()
+            });
+            await repository.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new(BiddingRequestOutcome.Success, response);
         }
@@ -504,9 +531,29 @@ public sealed partial class BiddingRequestService(
             return Task.FromResult<BiddingRequestResult?>(null);
         }, cancellationToken);
 
-    public Task<BiddingRequestResult> PublishAsync(int buyerId, long id, byte[] rowVersion,
-        CancellationToken cancellationToken) =>
-        MutateAsync(buyerId, id, rowVersion, async (request, _) =>
+    public async Task<BiddingRequestResult> PublishAsync(int buyerId, long id, Guid operationId, byte[] rowVersion,
+        CancellationToken cancellationToken)
+    {
+        if (operationId == Guid.Empty || rowVersion is not { Length: 8 })
+            return Invalid("A non-empty operation ID and valid row version are required.");
+        await using var transaction = await repository.BeginWriteAsync(cancellationToken);
+        var actorId = await db.Buyers.Where(row => row.Id == buyerId).Select(row => row.ApplicationUserId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (actorId == Guid.Empty) return new(BiddingRequestOutcome.Missing);
+        var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { action = "publish", id, rowVersion }));
+        var receipt = await db.BiddingOperationReceipts.FromSqlInterpolated($"""
+            SELECT * FROM dbo.BiddingOperationReceipts WITH (UPDLOCK, HOLDLOCK) WHERE OperationId = {operationId}
+            """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (receipt is not null)
+        {
+            if (receipt.BuyerUserId != actorId || receipt.BiddingRequestId != id || receipt.Action != "publish" ||
+                !CryptographicOperations.FixedTimeEquals(receipt.RequestHash, hash) || receipt.ResponseJson is null)
+                return Conflict("The operation ID was already used for another request.");
+            var recovered = JsonSerializer.Deserialize<BiddingRequestResponse>(receipt.ResponseJson);
+            return recovered is null ? Conflict("The saved operation receipt could not be verified.") : new(BiddingRequestOutcome.Success, recovered);
+        }
+
+        var result = await MutateInsideTransactionAsync(buyerId, id, rowVersion, async (request, _) =>
         {
             if (request.Status != BiddingRequestStatus.Draft)
                 return Conflict("Only a draft can be published.");
@@ -534,11 +581,36 @@ public sealed partial class BiddingRequestService(
             await notifications.RequestEventAsync(request.Id, "published", "Bidding request published",
                 "Your bidding request was published.", now, cancellationToken);
             return null;
-        }, cancellationToken);
+        }, cancellationToken, transaction, commitOnSuccess: false);
+        if (result.Outcome != BiddingRequestOutcome.Success || result.Request is null) return result;
+        db.BiddingOperationReceipts.Add(new BiddingOperationReceipt
+        {
+            OperationId = operationId, BuyerUserId = actorId, BiddingRequestId = id, RequestHash = hash,
+            Action = "publish", ResponseJson = JsonSerializer.Serialize(result.Request), CompletedAtUtc = clock.GetUtcNow().ToUniversalTime()
+        });
+        await repository.SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
 
-    public Task<BiddingRequestResult> CancelAsync(int buyerId, long id, byte[] rowVersion, string reason,
-        CancellationToken cancellationToken) =>
-        MutateAsync(buyerId, id, rowVersion, async (request, now) =>
+    public async Task<BiddingRequestResult> CancelAsync(int buyerId, long id, Guid operationId, byte[] rowVersion, string reason,
+        CancellationToken cancellationToken)
+    {
+        if (operationId == Guid.Empty || rowVersion is not { Length: 8 }) return Invalid("A non-empty operation ID and valid row version are required.");
+        await using var transaction = await repository.BeginWriteAsync(cancellationToken);
+        var actorId = await db.Buyers.Where(row => row.Id == buyerId).Select(row => row.ApplicationUserId).SingleOrDefaultAsync(cancellationToken);
+        if (actorId == Guid.Empty) return new(BiddingRequestOutcome.Missing);
+        var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { action = "cancel", id, rowVersion, reason = reason.Trim() }));
+        var receipt = await db.BiddingOperationReceipts.FromSqlInterpolated($"SELECT * FROM dbo.BiddingOperationReceipts WITH (UPDLOCK, HOLDLOCK) WHERE OperationId = {operationId}")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (receipt is not null)
+        {
+            if (receipt.BuyerUserId != actorId || receipt.BiddingRequestId != id || receipt.Action != "cancel" || receipt.ResponseJson is null ||
+                !CryptographicOperations.FixedTimeEquals(receipt.RequestHash, hash)) return Conflict("The operation ID was already used for another request.");
+            var prior = JsonSerializer.Deserialize<BiddingRequestResponse>(receipt.ResponseJson);
+            return prior is null ? Conflict("The saved operation receipt could not be verified.") : new(BiddingRequestOutcome.Success, prior);
+        }
+        var result = await MutateInsideTransactionAsync(buyerId, id, rowVersion, async (request, now) =>
         {
             var status = request.StatusAt(now);
             var reasonUnavailable = CancellationUnavailableReason(status, CanCancelInStatus(status) &&
@@ -548,12 +620,27 @@ public sealed partial class BiddingRequestService(
 
             request.Cancel(reason.Trim(), now);
             return null;
-        }, cancellationToken);
+        }, cancellationToken, transaction, commitOnSuccess: false);
+        if (result.Outcome != BiddingRequestOutcome.Success || result.Request is null) return result;
+        db.BiddingOperationReceipts.Add(new BiddingOperationReceipt { OperationId = operationId, BuyerUserId = actorId,
+            BiddingRequestId = id, RequestHash = hash, Action = "cancel", ResponseJson = JsonSerializer.Serialize(result.Request),
+            CompletedAtUtc = clock.GetUtcNow().ToUniversalTime() });
+        await repository.SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
 
     private async Task<BiddingRequestResult> MutateAsync(int buyerId, long id, byte[] rowVersion,
         Func<BiddingRequest, DateTimeOffset, Task<BiddingRequestResult?>> mutate, CancellationToken cancellationToken)
     {
         await using var transaction = await repository.BeginWriteAsync(cancellationToken);
+        return await MutateInsideTransactionAsync(buyerId, id, rowVersion, mutate, cancellationToken, transaction, commitOnSuccess: true);
+    }
+
+    private async Task<BiddingRequestResult> MutateInsideTransactionAsync(int buyerId, long id, byte[] rowVersion,
+        Func<BiddingRequest, DateTimeOffset, Task<BiddingRequestResult?>> mutate, CancellationToken cancellationToken,
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, bool commitOnSuccess)
+    {
         var request = await repository.FindAsync(buyerId, id, true, cancellationToken);
         if (request is null)
             return new(BiddingRequestOutcome.Missing);
@@ -567,7 +654,7 @@ public sealed partial class BiddingRequestService(
                 return error;
 
             await repository.SaveAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (commitOnSuccess) await transaction.CommitAsync(cancellationToken);
             return Success(request, clock.GetUtcNow());
         }
         catch (DbUpdateConcurrencyException)

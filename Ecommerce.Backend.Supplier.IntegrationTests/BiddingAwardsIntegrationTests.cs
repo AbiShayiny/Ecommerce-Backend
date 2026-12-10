@@ -74,9 +74,14 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
         await db.Set<Product>().Where(product => product.Id == productA)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.Price, 999m));
         var responses = await Task.WhenAll(Send(HttpMethod.Post, path, buyer.Token, input), Send(HttpMethod.Post, path, buyer.Token, input));
-        using var created = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
-        using var duplicate = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
-        var award = Assert.IsType<BiddingAwardResponse>(await created.Content.ReadFromJsonAsync<BiddingAwardResponse>());
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        var awards = await Task.WhenAll(responses.Select(response => response.Content.ReadFromJsonAsync<BiddingAwardResponse>()));
+        Assert.All(awards, value => Assert.Equal(awards[0]!.AwardId, value!.AwardId));
+        var award = Assert.IsType<BiddingAwardResponse>(awards[0]);
+        var recovered = await Read<BiddingAwardResponse>(HttpStatusCode.Created, HttpMethod.Post, path, buyer.Token, input);
+        Assert.Equal(award.AwardId, recovered.AwardId);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, path, buyer.Token, input with { OperationId = Guid.NewGuid() });
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, path, buyer.Token, input with { PaymentMethod = PaymentMethod.OnlinePaymentAndCollect });
         Assert.Equal(68m, award.MerchandiseTotal);
         Assert.Equal(2, award.Suppliers.Count);
         Assert.Equal(new[] { 8m, 11m }, award.Suppliers.Single(group => group.SupplierId == first.Id).Items.Select(line => line.UnitPrice));
@@ -84,6 +89,9 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
         Assert.Equal(8, await Stock(db, productB));
         Assert.Equal(10, await Stock(db, productC));
         Assert.Single(await db.BiddingAwards.Where(row => row.BiddingRequestId == request.Id).ToArrayAsync());
+        var receipt = await db.BiddingOperationReceipts.SingleAsync(row => row.OperationId == input.OperationId);
+        Assert.Equal(award.AwardId, receipt.AwardId);
+        Assert.Equal(request.Id, receipt.BiddingRequestId);
         var historical = await Read<BiddingAwardResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer.Token);
         Assert.Equal(award.AwardId, historical.AwardId);
         Assert.Equal(award.MerchandiseTotal, historical.MerchandiseTotal);
@@ -155,9 +163,10 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
             $"{BuyerRequests}/{request.Id}/orders", buyer.Token);
         Assert.Equal(PaymentStatus.Paid, afterPayment.Orders.Single(order => order.OrderId == firstOrder.OrderId).Payment!.Status);
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{BuyerRequests}/{request.Id}/cancel", buyer.Token,
-            new { rowVersion = (await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Get,
+            new { operationId = Guid.NewGuid(), rowVersion = (await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Get,
                 $"{BuyerRequests}/{request.Id}", buyer.Token)).RowVersion, reason = "Late cancellation" });
-        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, path, buyer.Token, input);
+        var replayedAfterHandover = await Read<BiddingAwardResponse>(HttpStatusCode.Created, HttpMethod.Post, path, buyer.Token, input);
+        Assert.Equal(award.AwardId, replayedAfterHandover.AwardId);
         Assert.Equal(6, await Stock(db, productA));
 
         var lifecycle = await Read<BiddingLifecycleResponse>(HttpStatusCode.OK, HttpMethod.Get,
@@ -310,7 +319,7 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
         var bidB = await Quote(supplier.Token, b.Id, [Offer(b.Items[0], product, 10)]);
         var withdrawn = await Quote(withdrawnSupplier.Token, a.Id, [Offer(a.Items[0], withdrawnProduct, 9)]);
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"/api/supplier/bidding/bids/{withdrawn.Id}/withdraw",
-            withdrawnSupplier.Token, new { withdrawn.RowVersion, reason = "Unavailable" });
+            withdrawnSupplier.Token, new { operationId = Guid.NewGuid(), withdrawn.RowVersion, reason = "Unavailable" });
         a = await Close(a.Id, first.Token);
         b = await Close(b.Id, second.Token);
         var firstPath = $"{BuyerRequests}/{a.Id}/award";
@@ -527,7 +536,7 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
                 .Select(number => new BiddingRequestItemInput { CategoryId = fixture.RegistrationCategoryId,
                     ProductName = $"Requirement {number}", Quantity = 2, Specifications = "USB" }).ToArray() });
         return await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{BuyerRequests}/{draft.Id}/publish", buyer,
-            new { draft.RowVersion });
+            new { operationId = Guid.NewGuid(), draft.RowVersion });
     }
 
     private async Task<BiddingRequestResponse> Close(long id, string buyer)
@@ -545,14 +554,14 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
 
     private Task<SupplierBidResponse> Quote(string supplier, long id, SupplierBidItemInput[] items) =>
         Read<SupplierBidResponse>(HttpStatusCode.Created, HttpMethod.Post, $"/api/supplier/bidding/requests/{id}/bids", supplier,
-            new SaveSupplierBid { Items = items });
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), Items = items });
 
     private static SupplierBidItemInput Offer(BiddingRequestItemResponse item, int product, decimal price) =>
         new() { BiddingRequestItemId = item.Id, ProductId = product, Quantity = item.Quantity, UnitPrice = price,
             WarrantyMonths = 12, DeliveryDays = 5 };
 
     private static ConfirmBiddingAward Selection(BiddingRequestResponse request, params SupplierBidResponse[] bids) =>
-        new() { RequestRowVersion = request.RowVersion, PaymentMethod = PaymentMethod.PayOnCollection,
+        new() { OperationId = Guid.NewGuid(), RequestRowVersion = request.RowVersion, PaymentMethod = PaymentMethod.PayOnCollection,
             Allocations = bids.SelectMany(bid => bid.Items.Select(item => new BiddingAwardSelection
             {
                 BiddingRequestItemId = item.BiddingRequestItemId, SupplierBidItemId = item.Id, SupplierBidId = bid.Id,

@@ -8,6 +8,8 @@ using Ecommerce_Backend.Application.Services.Interfaces.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
 using Ecommerce_Backend.Domain.Entities.Bidding;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using Ecommerce_Backend.Infrastructure.Data;
 
 namespace Ecommerce_Backend.Application.Services.Implementations.Bidding;
 
@@ -21,7 +23,7 @@ public sealed record SupplierRankingFeedbackResult(SupplierBidOutcome Outcome,
 public sealed class SupplierBidService(
     ISupplierBidRepository bids, IBiddingRequestRepository requests, ICategoryService categories,
     ISupplierIdentityService identity, ISupplierEligibilityService eligibility,
-    IJwtAccountStateReader accountState, TimeProvider clock, BiddingNotificationWriter notifications)
+    IJwtAccountStateReader accountState, TimeProvider clock, BiddingNotificationWriter notifications, ApplicationDbContext db)
 {
     private static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.Web);
 
@@ -125,10 +127,21 @@ public sealed class SupplierBidService(
     public async Task<SupplierBidResult> SubmitAsync(int supplier, long requestId, SaveSupplierBid input,
         ClaimsPrincipal principal, AuthenticatedJwtAccount account, CancellationToken ct)
     {
+        if (input.OperationId == Guid.Empty) return Invalid("A non-empty operation ID is required.");
         if (input.RowVersion is not null || input.RevisionReason is not null)
             return Invalid("A new quotation cannot supply revision metadata.");
 
         await using var transaction = await bids.BeginWriteAsync(ct);
+        var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { action = "offer-submit", requestId, input.Items, input.Terms }));
+        var receipt = await db.BiddingOperationReceipts.FromSqlInterpolated($"SELECT * FROM dbo.BiddingOperationReceipts WITH (UPDLOCK, HOLDLOCK) WHERE OperationId = {input.OperationId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (receipt is not null)
+        {
+            if (receipt.SupplierUserId != account.UserId || receipt.BiddingRequestId != requestId || receipt.Action != "offer-submit" || receipt.ResponseJson is null ||
+                !CryptographicOperations.FixedTimeEquals(receipt.RequestHash, hash)) return Conflict("The operation ID was already used for another request.");
+            var recovered = JsonSerializer.Deserialize<SupplierBidResponse>(receipt.ResponseJson, SnapshotJson);
+            return recovered is null ? Conflict("The saved operation receipt could not be verified.") : new(SupplierBidOutcome.Success, recovered);
+        }
         var request = await requests.FindForUpdateAsync(requestId, ct);
         if (request is null || request.Status == BiddingRequestStatus.Draft)
             return new(SupplierBidOutcome.Missing);
@@ -156,13 +169,18 @@ public sealed class SupplierBidService(
         if (!request.CanAcceptBidsAt(clock.GetUtcNow()))
             return Closed();
 
+        var response = ToResponse(bid, request, now);
+        db.BiddingOperationReceipts.Add(new BiddingOperationReceipt { OperationId = input.OperationId, BuyerUserId = Guid.Empty,
+            SupplierUserId = account.UserId, BiddingRequestId = requestId, RequestHash = hash, Action = "offer-submit",
+            ResponseJson = JsonSerializer.Serialize(response, SnapshotJson), CompletedAtUtc = now });
+        await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(SupplierBidOutcome.Success, ToResponse(bid, request, now));
+        return new(SupplierBidOutcome.Success, response);
     }
 
     public Task<SupplierBidResult> ReviseAsync(int supplier, long id, SaveSupplierBid input,
         ClaimsPrincipal principal, AuthenticatedJwtAccount account, CancellationToken ct) =>
-        MutateAsync(supplier, id, input.RowVersion!, principal, account, false, async (bid, request) =>
+        MutateAsync(supplier, id, input.OperationId, "offer-revise", SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { action = "offer-revise", id, input.RowVersion, input.Items, input.Terms, input.RevisionReason })), input.RowVersion!, principal, account, false, async (bid, request) =>
         {
             if (bid.CurrentRevisionNumber == int.MaxValue)
                 return Conflict("The quotation revision limit has been reached.");
@@ -184,7 +202,7 @@ public sealed class SupplierBidService(
 
     public Task<SupplierBidResult> WithdrawAsync(int supplier, long id, WithdrawSupplierBid input,
         ClaimsPrincipal principal, AuthenticatedJwtAccount account, CancellationToken ct) =>
-        MutateAsync(supplier, id, input.RowVersion!, principal, account, true, (bid, request) =>
+        MutateAsync(supplier, id, input.OperationId, "offer-withdraw", SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { action = "offer-withdraw", id, input.RowVersion, reason = input.Reason.Trim() })), input.RowVersion!, principal, account, true, (bid, request) =>
         {
             var now = clock.GetUtcNow();
             if (!request.CanAcceptBidsAt(now))
@@ -194,7 +212,7 @@ public sealed class SupplierBidService(
             return Task.FromResult<SupplierBidResult?>(null);
         }, ct);
 
-    private async Task<SupplierBidResult> MutateAsync(int supplier, long bidId, byte[] version,
+    private async Task<SupplierBidResult> MutateAsync(int supplier, long bidId, Guid operationId, string action, byte[] requestHash, byte[] version,
         ClaimsPrincipal principal, AuthenticatedJwtAccount account, bool includeItems,
         Func<SupplierBid, BiddingRequest, Task<SupplierBidResult?>> change, CancellationToken ct)
     {
@@ -204,6 +222,16 @@ public sealed class SupplierBidService(
             return new(SupplierBidOutcome.Missing);
 
         await using var transaction = await bids.BeginWriteAsync(ct);
+        if (operationId == Guid.Empty) return Invalid("A non-empty operation ID is required.");
+        var receipt = await db.BiddingOperationReceipts.FromSqlInterpolated($"SELECT * FROM dbo.BiddingOperationReceipts WITH (UPDLOCK, HOLDLOCK) WHERE OperationId = {operationId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (receipt is not null)
+        {
+            if (receipt.SupplierUserId != account.UserId || receipt.BiddingRequestId != requestId.Value || receipt.Action != action || receipt.ResponseJson is null ||
+                !CryptographicOperations.FixedTimeEquals(receipt.RequestHash, requestHash)) return Conflict("The operation ID was already used for another request.");
+            var recovered = JsonSerializer.Deserialize<SupplierBidResponse>(receipt.ResponseJson, SnapshotJson);
+            return recovered is null ? Conflict("The saved operation receipt could not be verified.") : new(SupplierBidOutcome.Success, recovered);
+        }
         var request = await requests.FindForUpdateAsync(requestId.Value, ct);
         if (request is null)
             return new(SupplierBidOutcome.Missing);
@@ -231,8 +259,13 @@ public sealed class SupplierBidService(
             if (!request.CanAcceptBidsAt(observedAt))
                 return Closed();
 
+            var response = ToResponse(bid, request, observedAt);
+            db.BiddingOperationReceipts.Add(new BiddingOperationReceipt { OperationId = operationId, BuyerUserId = Guid.Empty,
+                SupplierUserId = account.UserId, BiddingRequestId = requestId.Value, RequestHash = requestHash, Action = action,
+                ResponseJson = JsonSerializer.Serialize(response, SnapshotJson), CompletedAtUtc = observedAt });
+            await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return new(SupplierBidOutcome.Success, ToResponse(bid, request, observedAt));
+            return new(SupplierBidOutcome.Success, response);
         }
         catch (DbUpdateConcurrencyException)
         {

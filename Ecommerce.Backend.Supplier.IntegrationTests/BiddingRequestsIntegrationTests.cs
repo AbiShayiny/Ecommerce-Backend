@@ -87,6 +87,76 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
     }
 
     [Fact]
+    public async Task VersionTwoLifecycleMutationsUseExactIdsOwnershipAndCurrentRowVersions()
+    {
+        var buyer = await NewBuyer();
+        var other = await NewBuyer();
+        var draft = await Read<BiddingRequestDetailV2>(HttpStatusCode.Created, HttpMethod.Post, Route + "/v2", buyer, DraftV2());
+        Assert.True(long.TryParse(draft.Id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id));
+        var publishPath = $"{Route}/v2/{draft.Id}/publish";
+        var operationId = Guid.NewGuid();
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Post, publishPath, other, new { operationId, rowVersion = draft.RowVersion });
+        var published = await Read<BiddingRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Post, publishPath, buyer,
+            new { operationId, rowVersion = draft.RowVersion });
+        var recoveredPublish = await Read<BiddingRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Post, publishPath, buyer,
+            new { operationId, rowVersion = draft.RowVersion });
+        Assert.Equal(published.Id, recoveredPublish.Id);
+        var duplicates = await Task.WhenAll(
+            Send(HttpMethod.Post, publishPath, buyer, new { operationId, rowVersion = draft.RowVersion }),
+            Send(HttpMethod.Post, publishPath, buyer, new { operationId, rowVersion = draft.RowVersion }));
+        using var duplicateA = duplicates[0];
+        using var duplicateB = duplicates[1];
+        Assert.All(duplicates, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var duplicateBodies = await Task.WhenAll(duplicates.Select(response => response.Content.ReadFromJsonAsync<BiddingRequestDetailV2>()));
+        Assert.All(duplicateBodies, body => Assert.Equal(published.Id, body!.Id));
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, publishPath, buyer,
+            new { operationId, rowVersion = new byte[8] });
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, publishPath, buyer,
+            new { operationId, rowVersion = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 } });
+        await using (var receiptScope = fixture.Services.CreateAsyncScope())
+        {
+            var db = receiptScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var receipt = await db.BiddingOperationReceipts.SingleAsync(row => row.OperationId == operationId);
+            Assert.Equal(id, receipt.BiddingRequestId);
+            Assert.Equal("publish", receipt.Action);
+            Assert.Null(receipt.AwardId);
+            Assert.NotNull(receipt.ResponseJson);
+        }
+        Assert.Equal(id.ToString(System.Globalization.CultureInfo.InvariantCulture), published.Id);
+
+        var extendPath = $"{Route}/v2/{published.Id}/extend";
+        var extendOperationId = Guid.NewGuid();
+        var extension = await Read<BiddingExtensionResponseV2>(HttpStatusCode.OK, HttpMethod.Post, extendPath, buyer,
+            new { operationId = extendOperationId, rowVersion = published.RowVersion, extensionMinutes = 10, reason = "Synthetic extension" });
+        Assert.Equal(published.Id, extension.BiddingRequestId);
+        var recoveredExtension = await Read<BiddingExtensionResponseV2>(HttpStatusCode.OK, HttpMethod.Post, extendPath, buyer,
+            new { operationId = extendOperationId, rowVersion = published.RowVersion, extensionMinutes = 10, reason = "Synthetic extension" });
+        Assert.Equal(extension.NewEndAtUtc, recoveredExtension.NewEndAtUtc);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, extendPath, buyer,
+            new { operationId = extendOperationId, rowVersion = published.RowVersion, extensionMinutes = 11, reason = "Synthetic extension" });
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Route}/v2/{published.Id}/cancel", buyer,
+            new { operationId = Guid.NewGuid(), rowVersion = published.RowVersion, reason = "Synthetic cancellation" });
+        var cancelOperationId = Guid.NewGuid();
+        var cancelled = await Read<BiddingRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Post,
+            $"{Route}/v2/{published.Id}/cancel", buyer,
+            new { operationId = cancelOperationId, rowVersion = extension.RowVersion, reason = "Synthetic cancellation" });
+        Assert.Equal(published.Id, cancelled.Id);
+        Assert.Equal("Cancelled", cancelled.Status.ToString());
+        var replay = await Read<BiddingRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Post,
+            $"{Route}/v2/{published.Id}/cancel", buyer,
+            new { operationId = cancelOperationId, rowVersion = extension.RowVersion, reason = "Synthetic cancellation" });
+        Assert.Equal(cancelled.CancelledAtUtc, replay.CancelledAtUtc);
+        await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Route}/v2/{published.Id}/cancel", buyer,
+            new { operationId = cancelOperationId, rowVersion = extension.RowVersion, reason = "Changed cancellation" });
+        await using (var receiptScope = fixture.Services.CreateAsyncScope())
+        {
+            var db = receiptScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Equal("cancel", (await db.BiddingOperationReceipts.SingleAsync(row => row.OperationId == cancelOperationId)).Action);
+            Assert.Equal("extend", (await db.BiddingOperationReceipts.SingleAsync(row => row.OperationId == extendOperationId)).Action);
+        }
+    }
+
+    [Fact]
     public async Task MigrationRollsBackAndReappliesWithSettingsPreserved()
     {
         await using var scope = fixture.Services.CreateAsyncScope();
@@ -132,8 +202,8 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
             (HttpMethod.Get, path, null),
             (HttpMethod.Put, path, versioned),
             (HttpMethod.Delete, DeletePath(draft), null),
-            (HttpMethod.Post, path + "/publish", new { draft.RowVersion }),
-            (HttpMethod.Post, path + "/cancel", new { draft.RowVersion, reason = "Cancelled" })
+            (HttpMethod.Post, path + "/publish", new { operationId = Guid.NewGuid(), draft.RowVersion }),
+            (HttpMethod.Post, path + "/cancel", new { operationId = Guid.NewGuid(), draft.RowVersion, reason = "Cancelled" })
         ];
 
         foreach (var endpoint in ownedRoutes)
@@ -321,7 +391,7 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Assert.All(upcoming.UpcomingMilestones, milestone => Assert.True(milestone.ExpectedAtUtc > upcoming.ServerTimeUtc));
 
         var cancelled = await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post,
-            $"{Route}/{scheduled.Id}/cancel", buyer, new { scheduled.RowVersion, reason = "Change of plans" });
+            $"{Route}/{scheduled.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), scheduled.RowVersion, reason = "Change of plans" });
         var timeline = await Read<BiddingTimelineResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
         Assert.Equal(BiddingRequestStatus.Cancelled, timeline.EffectiveStatus);
         Assert.Empty(timeline.UpcomingMilestones);
@@ -495,7 +565,7 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         })
         {
             var draft = await Create(buyer, invalid);
-            await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, $"{Route}/{draft.Id}/publish", buyer, new { draft.RowVersion });
+            await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, $"{Route}/{draft.Id}/publish", buyer, new { operationId = Guid.NewGuid(), draft.RowVersion });
             var unchanged = await Get(buyer, draft.Id);
             Assert.Equal(BiddingRequestStatus.Draft, unchanged.Status);
             Assert.Equal(draft.RowVersion, unchanged.RowVersion);
@@ -506,14 +576,17 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
 
         var immediate = await Create(buyer, Draft());
         var before = DateTimeOffset.UtcNow;
+        var publishOperationId = Guid.NewGuid();
+        var publishIntent = new { operationId = publishOperationId, immediate.RowVersion };
         var race = await Task.WhenAll(
-            Send(HttpMethod.Post, $"{Route}/{immediate.Id}/publish", buyer, new { immediate.RowVersion }),
-            Send(HttpMethod.Post, $"{Route}/{immediate.Id}/publish", buyer, new { immediate.RowVersion }));
+            Send(HttpMethod.Post, $"{Route}/{immediate.Id}/publish", buyer, publishIntent),
+            Send(HttpMethod.Post, $"{Route}/{immediate.Id}/publish", buyer, publishIntent));
         using var first = race[0];
         using var second = race[1];
-        var winner = Assert.Single(race, response => response.StatusCode == HttpStatusCode.OK);
-        Assert.Single(race, response => response.StatusCode == HttpStatusCode.Conflict);
-        var published = (await winner.Content.ReadFromJsonAsync<BiddingRequestResponse>())!;
+        Assert.All(race, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var publishResults = await Task.WhenAll(race.Select(response => response.Content.ReadFromJsonAsync<BiddingRequestResponse>()));
+        Assert.Equal(publishResults[0]!.Id, publishResults[1]!.Id);
+        var published = publishResults[0]!;
         Assert.Equal(BiddingRequestStatus.Open, published.Status);
         Assert.Equal(120, published.DurationMinutes);
         Assert.Equal(policy.Id, published.SettingsVersionId);
@@ -579,10 +652,10 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         var buyer = await NewBuyer();
         var open = await Publish(buyer, await Create(buyer, Draft()));
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer,
-            new { open.RowVersion, reason = "  " });
+            new { operationId = Guid.NewGuid(), open.RowVersion, reason = "  " });
         var attempts = await Task.WhenAll(
-            Send(HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer, new { open.RowVersion, reason = " Change of plans " }),
-            Send(HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer, new { open.RowVersion, reason = " Another reason " }));
+            Send(HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), open.RowVersion, reason = " Change of plans " }),
+            Send(HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), open.RowVersion, reason = " Another reason " }));
         using var first = attempts[0];
         using var second = attempts[1];
         var winner = Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.OK);
@@ -601,11 +674,11 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Assert.Equal(persisted.CancelledAtUtc, lifecycle.Timestamps.CancelledAtUtc);
         Assert.Equal(new BiddingLifecycleCountdowns(null, null, null), lifecycle.Countdowns);
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Route}/{open.Id}/cancel", buyer,
-            new { persisted.RowVersion, reason = "Again" });
+            new { operationId = Guid.NewGuid(), persisted.RowVersion, reason = "Again" });
 
         var scheduled = await Publish(buyer, await Create(buyer, Draft() with { RequestedStartAtUtc = DateTimeOffset.UtcNow.AddDays(2) }));
         var cancelledSchedule = await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post,
-            $"{Route}/{scheduled.Id}/cancel", buyer, new { scheduled.RowVersion, reason = "No longer needed" });
+            $"{Route}/{scheduled.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), scheduled.RowVersion, reason = "No longer needed" });
         Assert.Equal(BiddingRequestStatus.Cancelled, cancelledSchedule.Status);
         Assert.Equal(scheduled.StartAtUtc, cancelledSchedule.StartAtUtc);
 
@@ -624,7 +697,7 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         var list = await Read<BiddingRequestPage>(HttpStatusCode.OK, HttpMethod.Get, Route + "?status=Closed", buyer);
         Assert.Equal(elapsed.Id, Assert.Single(list.Items).Id);
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, $"{Route}/{closed.Id}/cancel", buyer,
-            new { closed.RowVersion, reason = "Too late" });
+            new { operationId = Guid.NewGuid(), closed.RowVersion, reason = "Too late" });
     }
 
     [Fact]
@@ -632,7 +705,7 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
     {
         var buyer = await NewBuyer();
         var draft = await Create(buyer, Draft());
-        var publish = Send(HttpMethod.Post, $"{Route}/{draft.Id}/publish", buyer, new { draft.RowVersion });
+        var publish = Send(HttpMethod.Post, $"{Route}/{draft.Id}/publish", buyer, new { operationId = Guid.NewGuid(), draft.RowVersion });
         var delete = Send(HttpMethod.Delete, DeletePath(draft), buyer);
         await Task.WhenAll(publish, delete);
         using var published = await publish;
@@ -684,7 +757,8 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Get, $"{Route}/{id}", buyer);
 
     private Task<BiddingRequestResponse> Publish(string buyer, BiddingRequestResponse draft) =>
-        Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Route}/{draft.Id}/publish", buyer, new { draft.RowVersion });
+        Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Route}/{draft.Id}/publish", buyer,
+            new { operationId = Guid.NewGuid(), draft.RowVersion });
 
     private Task<AdminBiddingSettingsResponse> UpdateSettings(string admin, AdminBiddingSettingsResponse current, BiddingSettingsResponse settings) =>
         Read<AdminBiddingSettingsResponse>(HttpStatusCode.OK, HttpMethod.Put, Settings, admin,

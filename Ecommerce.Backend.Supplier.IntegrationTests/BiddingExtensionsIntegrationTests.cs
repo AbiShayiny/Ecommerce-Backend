@@ -253,7 +253,7 @@ public sealed class BiddingExtensionsIntegrationTests(SupplierIntegrationFixture
         foreach (var unavailable in new[] { draft, scheduled })
             await Expect(HttpStatusCode.Conflict, HttpMethod.Post, ExtendPath(unavailable.Id), buyer, Input(unavailable));
         var cancelled = await Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post,
-            $"{Requests}/{open.Id}/cancel", buyer, new { open.RowVersion, reason = "Cancelled" });
+            $"{Requests}/{open.Id}/cancel", buyer, new { operationId = Guid.NewGuid(), open.RowVersion, reason = "Cancelled" });
         await Expect(HttpStatusCode.Conflict, HttpMethod.Post, ExtendPath(open.Id), buyer, Input(cancelled));
 
         using var scope = fixture.Services.CreateScope();
@@ -324,7 +324,7 @@ public sealed class BiddingExtensionsIntegrationTests(SupplierIntegrationFixture
         var pair = await Task.WhenAll(
             Send(HttpMethod.Post, ExtendPath(cancellation.Id), buyer, Input(cancellation)),
             Send(HttpMethod.Post, $"{Requests}/{cancellation.Id}/cancel", buyer,
-                new { cancellation.RowVersion, reason = "Cancelled" }));
+                new { operationId = Guid.NewGuid(), cancellation.RowVersion, reason = "Cancelled" }));
         using var ext = pair[0];
         using var cancel = pair[1];
         Assert.Single(pair, message => message.StatusCode == HttpStatusCode.OK);
@@ -337,7 +337,7 @@ public sealed class BiddingExtensionsIntegrationTests(SupplierIntegrationFixture
             var change = mutation == "revise"
                 ? Send(HttpMethod.Put, $"{Bids}/{bid.Id}", supplier.Token, Quote(supplier.Product, target) with { RowVersion = bid.RowVersion })
                 : Send(HttpMethod.Post, $"{Bids}/{bid.Id}/withdraw", supplier.Token,
-                    new WithdrawSupplierBid { RowVersion = bid.RowVersion, Reason = "Withdraw" });
+                    new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = bid.RowVersion, Reason = "Withdraw" });
             var responses = await Task.WhenAll(change, Send(HttpMethod.Post, ExtendPath(target.Id), buyer, Input(target)));
             using var changed = responses[0];
             using var extended = responses[1];
@@ -375,7 +375,7 @@ public sealed class BiddingExtensionsIntegrationTests(SupplierIntegrationFixture
             var second = await Read<BiddingExtensionResponse>(HttpStatusCode.OK, HttpMethod.Post,
                 ExtendPath(request.Id), buyer, Input(request with { RowVersion = first.RowVersion }, 20));
             var withdrawn = await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{bid.Id}/withdraw",
-                supplier.Token, new WithdrawSupplierBid { RowVersion = revision.RowVersion, Reason = "Private withdrawal marker" });
+                supplier.Token, new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = revision.RowVersion, Reason = "Private withdrawal marker" });
 
             await using var scope = fixture.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -495,7 +495,7 @@ public sealed class BiddingExtensionsIntegrationTests(SupplierIntegrationFixture
 
     private static string ExtendPath(long id) => $"{Requests}/{id}/extend";
     private static ExtendBiddingRequest Input(BiddingRequestResponse request, int minutes = 10) =>
-        new() { ExtensionMinutes = minutes, Reason = "  Additional quotation time  ", RowVersion = request.RowVersion };
+        new() { OperationId = Guid.NewGuid(), ExtensionMinutes = minutes, Reason = "  Additional quotation time  ", RowVersion = request.RowVersion };
 
     private async Task<string> BuyerToken()
     {
@@ -524,10 +524,11 @@ public sealed class BiddingExtensionsIntegrationTests(SupplierIntegrationFixture
 
     private Task<BiddingRequestResponse> Publish(string buyer, BiddingRequestResponse request) =>
         Read<BiddingRequestResponse>(HttpStatusCode.OK, HttpMethod.Post, $"{Requests}/{request.Id}/publish", buyer,
-            new { request.RowVersion });
+            new { operationId = Guid.NewGuid(), request.RowVersion });
 
     private static SaveSupplierBid Quote(int product, BiddingRequestResponse request) => new()
     {
+        OperationId = Guid.NewGuid(),
         Items = [new() { BiddingRequestItemId = request.Items[0].Id, ProductId = product,
             Quantity = request.Items[0].Quantity, UnitPrice = 15, DeliveryDays = 2, WarrantyMonths = 12 }]
     };

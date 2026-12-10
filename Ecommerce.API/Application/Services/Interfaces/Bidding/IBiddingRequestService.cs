@@ -41,7 +41,7 @@ public interface IBiddingRequestService
     Task<BiddingRequestResult> CreateAsync(int buyerId, SaveBiddingDraft input, CancellationToken cancellationToken);
     Task<BiddingRequestResult> EditAsync(int buyerId, long id, SaveBiddingDraft input, CancellationToken cancellationToken);
     Task<BiddingRequestResult> DeleteAsync(int buyerId, long id, byte[] rowVersion, CancellationToken cancellationToken);
-    Task<BiddingRequestResult> PublishAsync(int buyerId, long id, byte[] rowVersion, CancellationToken cancellationToken);
-    Task<BiddingRequestResult> CancelAsync(int buyerId, long id, byte[] rowVersion, string reason,
+    Task<BiddingRequestResult> PublishAsync(int buyerId, long id, Guid operationId, byte[] rowVersion, CancellationToken cancellationToken);
+    Task<BiddingRequestResult> CancelAsync(int buyerId, long id, Guid operationId, byte[] rowVersion, string reason,
         CancellationToken cancellationToken);
 }
