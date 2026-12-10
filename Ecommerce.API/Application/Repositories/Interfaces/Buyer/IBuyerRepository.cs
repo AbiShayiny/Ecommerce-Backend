@@ -8,7 +8,7 @@ public interface IBuyerRepository
     Task AddAsync(BuyerEntity buyer, CancellationToken cancellationToken = default);
     Task<BuyerProfileResponse?> FindProfileAsync(Guid applicationUserId, CancellationToken cancellationToken);
     Task<BuyerProfileUpdateResult> ReplaceProfileAsync(
-        Guid applicationUserId, long tokenVersion, UpdateBuyerProfileRequest request, CancellationToken cancellationToken);
+        Guid applicationUserId, long tokenVersion, Guid sessionId, UpdateBuyerProfileRequest request, byte[] expectedVersion, CancellationToken cancellationToken);
 }
 
-public sealed record BuyerProfileUpdateResult(BuyerProfileResponse? Profile, bool IsIneligible = false);
+public sealed record BuyerProfileUpdateResult(BuyerProfileResponse? Profile, bool IsIneligible = false, bool IsStale = false, bool IsUnauthorized = false);

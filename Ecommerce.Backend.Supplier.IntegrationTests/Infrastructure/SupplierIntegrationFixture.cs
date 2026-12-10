@@ -70,9 +70,13 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     {
         _storageRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), _storageName));
         _productImageStorageRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), _productImageStorageName));
+        Console.WriteLine($"Synthetic integration fixture database: {_databaseName}; ownership token is held privately by the fixture.");
     }
 
     public string DatabaseName => _databaseName;
+    // Test-only configuration; the production origin policy is unchanged.
+    public string FrontendOrigin { get; set; } = "https://integration.test";
+    public bool UseDisabledSmtp { get; set; }
     public string StorageRoot => _storageRoot;
     public string ProductImageStorageRoot => _productImageStorageRoot;
     public int RegistrationCategoryId { get; private set; }
@@ -111,7 +115,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 _productImageMalwareScanner, _commandInterceptor, _productImageCommitInterceptor,
                 _productImageVerificationInterceptor,
                 _reviewConcurrencyInterceptor, _supplierProfileConcurrencyInterceptor,
-                _adminProfileConcurrencyInterceptor, _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender);
+                _adminProfileConcurrencyInterceptor, _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender, FrontendOrigin, UseDisabledSmtp);
             using (_factory.OverrideProcessEnvironmentForStartup())
             {
                 _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -361,7 +365,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     public async Task<string> LoginAsync(string email, string password)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
-        request.Headers.Add("Origin", "https://integration.test");
+        request.Headers.Add("Origin", FrontendOrigin);
         request.Headers.Add("X-CSRF-Protection", "1");
         request.Content = JsonContent.Create(new LoginRequest
         {
@@ -741,6 +745,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         }
 
         _databaseCreated = false;
+        Console.WriteLine($"Synthetic integration fixture database cleanup verified: {_databaseName}.");
     }
 
     private Task CleanupOwnedStorageAsync()
@@ -967,7 +972,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         IntegrationSupplierProfileConcurrencyInterceptor supplierProfileConcurrencyInterceptor,
         IntegrationAdminProfileConcurrencyInterceptor adminProfileConcurrencyInterceptor,
         IntegrationSupplierReapplicationReviewConcurrencyInterceptor reapplicationReviewConcurrencyInterceptor,
-        FakePasswordResetEmailSender passwordResetEmailSender) : WebApplicationFactory<Program>
+        FakePasswordResetEmailSender passwordResetEmailSender, string frontendOrigin, bool useDisabledSmtp) : WebApplicationFactory<Program>
     {
         private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal)
         {
@@ -977,11 +982,12 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             ["Jwt:SigningKey"] = signingKey,
             ["SupplierIdentityDocumentStorage:RootPath"] = storageRoot,
             ["ProductImageStorage:RootPath"] = productImageStorageRoot,
-            ["GoogleAuth:AllowedOrigin"] = "https://integration.test",
-            ["AuthSession:AllowedOrigin"] = "https://integration.test",
-            ["PasswordReset:FrontendResetUrl"] = "https://integration.test/reset-password",
+            ["GoogleAuth:AllowedOrigin"] = frontendOrigin,
+            ["AuthSession:AllowedOrigin"] = frontendOrigin,
+            ["PasswordReset:FrontendResetUrl"] = frontendOrigin + "/reset-password",
+            ["Email:Smtp:Enabled"] = "false",
             ["Checkout:Currency"] = "LKR",
-            ["Cors:AllowedOrigins:0"] = "https://integration.test"
+            ["Cors:AllowedOrigins:0"] = frontendOrigin
         };
 
         internal IDisposable OverrideProcessEnvironmentForStartup()
@@ -1021,8 +1027,11 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 services.AddSingleton<ISupplierDocumentMalwareScanner, SyntheticCleanScanner>();
                 services.RemoveAll<IProductImageMalwareScanner>();
                 services.AddSingleton<IProductImageMalwareScanner>(productImageMalwareScanner);
-                services.RemoveAll<IEmailSender>();
-                services.AddSingleton<IEmailSender>(passwordResetEmailSender);
+                if (!useDisabledSmtp)
+                {
+                    services.RemoveAll<IEmailSender>();
+                    services.AddSingleton<IEmailSender>(passwordResetEmailSender);
+                }
                 services.RemoveAll<IAssistantAiProvider>();
                 services.AddSingleton<IntegrationAssistantAiProvider>();
                 services.AddSingleton<IAssistantAiProvider>(provider =>

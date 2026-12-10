@@ -28,6 +28,71 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
     : IClassFixture<SupplierIntegrationFixture>
 {
     [Fact]
+    public async Task ImageModerationDiscoveryFiltersEveryStateAndReturnsOnlyPrivatePreviewRoutes()
+    {
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var product = await CreateProductAsync(supplier.SupplierId, fixture.RegistrationCategoryId);
+        try
+        {
+            foreach (var status in new[] { "Pending", "Approved", "Rejected" })
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get,
+                    $"/api/admin/products/images/moderation?moderationStatus={status}&search={Uri.EscapeDataString(product.ProductName)}");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fixture.AdminAccessToken);
+                using var response = await fixture.Client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var page = await response.Content.ReadFromJsonAsync<AdminPendingProductImagesResponse>();
+                var item = Assert.Single(page!.Items);
+                Assert.Equal(status, item.ModerationStatus);
+                Assert.Equal(product.ProductId, item.ProductId);
+                Assert.Equal($"/api/admin/products/{product.ProductId}/images/{item.ImageId}", item.PreviewUrl);
+            }
+            using var anonymous = await fixture.Client.GetAsync("/api/admin/products/images/moderation");
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        }
+        finally
+        {
+            await DeleteProductsAsync([product.ProductId]);
+        }
+    }
+
+    [Fact]
+    public async Task ProductModerationDiscoveryFindsProductsWithoutPendingImagesAndFiltersAuthoritatively()
+    {
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var suspended = await CreateProductWithoutImagesAsync(supplier.SupplierId, fixture.RegistrationCategoryId, suspended: true);
+        var active = await CreateProductWithoutImagesAsync(supplier.SupplierId, fixture.RegistrationCategoryId, suspended: false);
+        try
+        {
+        using var anonymous = await fixture.Client.GetAsync("/api/admin/products/moderation");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var response = await fixture.Client.GetAsync(
+            "/api/admin/products/moderation?moderationStatus=Suspended&productStatus=Draft&page=1&pageSize=10");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            "/api/admin/products/moderation?moderationStatus=Suspended&productStatus=Draft&page=1&pageSize=10");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fixture.AdminAccessToken);
+        using var authorized = await fixture.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
+        var page = await authorized.Content.ReadFromJsonAsync<AdminProductModerationPage>();
+        var found = Assert.Single(page!.Items);
+        Assert.Equal(suspended.ProductId, found.ProductId);
+        Assert.Equal("Suspended", found.ModerationStatus);
+        Assert.Equal("Synthetic product suspension.", found.SuspensionReason);
+        Assert.Equal(0, found.PendingImageCount);
+        Assert.DoesNotContain(page.Items, item => item.ProductId == active.ProductId);
+        Assert.Equal(1, page.TotalCount);
+        using var invalid = await fixture.Client.GetAsync(
+            "/api/admin/products/moderation?moderationStatus=Invented");
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
+        }
+        finally
+        {
+            await DeleteProductsAsync([suspended.ProductId, active.ProductId]);
+        }
+    }
+
+    [Fact]
     public async Task AdminQueueReturnsOnlyPendingImagesAcrossLifecycleStatesWithoutTouchingStorageOrRecords()
     {
         var activeSupplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
@@ -461,6 +526,22 @@ public sealed class AdminPendingProductImagesIntegrationTests(SupplierIntegratio
 
         return new SeededProduct(product.Id, product.Images[0].Id, pendingStorageKey,
             productName, supplierId);
+    }
+
+    private async Task<(int ProductId, string Name)> CreateProductWithoutImagesAsync(int supplierId, int categoryId, bool suspended)
+    {
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var product = new ProductEntity
+        {
+            SupplierId = supplierId, CategoryId = categoryId, Name = $"Synthetic moderation discovery {Guid.NewGuid():N}",
+            Description = "Fixture without pending images", Price = 7m, StockQuantity = 0,
+            WarrantyDurationMonths = 0, CreatedAt = DateTime.UtcNow
+        };
+        if (suspended) Assert.True(product.TrySuspend("Synthetic product suspension.", DateTime.UtcNow));
+        db.Set<ProductEntity>().Add(product);
+        await db.SaveChangesAsync();
+        return (product.Id, product.Name);
     }
 
     private async Task<int> CreateCategoryAsync(bool isActive)

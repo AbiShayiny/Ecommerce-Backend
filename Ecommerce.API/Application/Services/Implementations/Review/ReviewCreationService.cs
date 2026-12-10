@@ -16,7 +16,7 @@ public sealed class ReviewCreationService(IReviewCreationRepository repository, 
         var review = ReviewEntity.Create(orderId, request.ProductId, request.Rating, request.Comment, clock.GetUtcNow());
         var outcome = await repository.CreateAsync(review, account, sessionId, cancellationToken);
         return outcome == ReviewCreationOutcome.Created
-            ? new(outcome, new(review.Id, review.Rating, review.Comment, review.CreatedAtUtc, "Anonymous"))
+            ? new(outcome, new(review.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), review.Rating, review.Comment, review.CreatedAtUtc, "Anonymous"))
             : new(outcome);
     }
 }

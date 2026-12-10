@@ -58,6 +58,26 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
         return ReadPageAsync(orders, summaries, query, cancellationToken);
     }
 
+    public Task<SupplierOrderDetailsResponse?> FindSupplierOwnedAsync(
+        Guid orderId, int supplierId, CancellationToken cancellationToken) =>
+        dbContext.Orders.AsNoTracking()
+            .Where(order => order.Id == orderId && order.SupplierId == supplierId)
+            .Select(order => new SupplierOrderDetailsResponse(
+                order.Id,
+                order.PaymentState,
+                order.Total,
+                order.Currency,
+                order.Payment == null ? null : new OrderPaymentDetailsResponse(
+                    order.Payment.Method, order.Payment.Status, order.Payment.AmountDue, order.Payment.ConfirmedAtUtc),
+                order.Items.OrderBy(item => item.ProductId).ThenBy(item => item.LineNumber).Select(item => new OrderItemResponse(
+                    item.ProductId, item.ProductName, item.Quantity, item.UnitPrice, item.LineTotal)).ToList(),
+                order.CreatedAtUtc.HasValue ? order.CreatedAtUtc.Value.UtcDateTime : null,
+                OrderEntity.GetFulfillmentProgress(order.IsPickupEnrolled, order.PreparingAtUtc, order.ReadyAtUtc, order.CollectedAtUtc).ToString(),
+                order.PreparingAtUtc.HasValue ? order.PreparingAtUtc.Value.UtcDateTime : null,
+                order.ReadyAtUtc.HasValue ? order.ReadyAtUtc.Value.UtcDateTime : null,
+                order.CollectedAtUtc.HasValue ? order.CollectedAtUtc.Value.UtcDateTime : null))
+            .SingleOrDefaultAsync(cancellationToken);
+
     private static IQueryable<OrderEntity> Filter(IQueryable<OrderEntity> orders, BuyerOrderHistoryQuery query)
     {
         if (query.OrderId is { } orderId)

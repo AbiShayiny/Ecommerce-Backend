@@ -11,6 +11,6 @@ public sealed class BuyerProfileService(IBuyerRepository buyers) : IBuyerProfile
         buyers.FindProfileAsync(applicationUserId, cancellationToken);
 
     public Task<BuyerProfileUpdateResult> ReplaceOwnedAsync(
-        AuthenticatedJwtAccount account, UpdateBuyerProfileRequest request, CancellationToken cancellationToken) =>
-        buyers.ReplaceProfileAsync(account.UserId, account.TokenVersion, request, cancellationToken);
+        AuthenticatedJwtAccount account, Guid sessionId, UpdateBuyerProfileRequest request, byte[] expectedVersion, CancellationToken cancellationToken) =>
+        buyers.ReplaceProfileAsync(account.UserId, account.TokenVersion, sessionId, request, expectedVersion, cancellationToken);
 }

@@ -214,7 +214,7 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         {
                             t.HasTrigger("TR_BiddingExtensions_Immutable");
 
-                            t.HasCheckConstraint("CK_BiddingExtensions_Duration", "[ExtensionMinutes] BETWEEN 1 AND 525600\nAND [NewEndAtUtc] > [PreviousEndAtUtc]\nAND [NewEndAtUtc] = DATEADD(minute, [ExtensionMinutes], [PreviousEndAtUtc])\nAND [CreatedAtUtc] < [PreviousEndAtUtc]");
+                            t.HasCheckConstraint("CK_BiddingExtensions_Duration", "[ExtensionMinutes] BETWEEN 1 AND 525600\r\nAND [NewEndAtUtc] > [PreviousEndAtUtc]\r\nAND [NewEndAtUtc] = DATEADD(minute, [ExtensionMinutes], [PreviousEndAtUtc])\r\nAND [CreatedAtUtc] < [PreviousEndAtUtc]");
 
                             t.HasCheckConstraint("CK_BiddingExtensions_Number", "[ExtensionNumber] > 0");
 
@@ -360,13 +360,13 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_BiddingRequests_Budget", "[TargetBudget] IS NULL OR [TargetBudget] > 0");
 
-                            t.HasCheckConstraint("CK_BiddingRequests_Cancellation", "([Status] = 4 AND [CancelledAtUtc] IS NOT NULL AND [CancelledAtUtc] >= [PublishedAtUtc]\n    AND [CancellationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([CancellationReason]))) > 0)\nOR ([Status] <> 4 AND [CancelledAtUtc] IS NULL AND [CancellationReason] IS NULL)");
+                            t.HasCheckConstraint("CK_BiddingRequests_Cancellation", "([Status] = 4 AND [CancelledAtUtc] IS NOT NULL AND [CancelledAtUtc] >= [PublishedAtUtc]\r\n    AND [CancellationReason] IS NOT NULL AND LEN(LTRIM(RTRIM([CancellationReason]))) > 0)\r\nOR ([Status] <> 4 AND [CancelledAtUtc] IS NULL AND [CancellationReason] IS NULL)");
 
                             t.HasCheckConstraint("CK_BiddingRequests_Duration", "[DurationMinutes] IS NULL OR [DurationMinutes] BETWEEN 1 AND 525600");
 
                             t.HasCheckConstraint("CK_BiddingRequests_Expiration", "[ExpiredAtUtc] IS NULL OR ([Status] = 6 AND [EndAtUtc] IS NOT NULL AND [ExpiredAtUtc] >= [EndAtUtc])");
 
-                            t.HasCheckConstraint("CK_BiddingRequests_Publication", "([Status] = 0 AND [SettingsVersionId] IS NULL AND [StartAtUtc] IS NULL\n    AND [EndAtUtc] IS NULL AND [PublishedAtUtc] IS NULL)\nOR ([Status] BETWEEN 1 AND 6 AND [SettingsVersionId] IS NOT NULL\n    AND [DurationMinutes] IS NOT NULL AND [StartAtUtc] IS NOT NULL\n    AND [EndAtUtc] IS NOT NULL AND [PublishedAtUtc] IS NOT NULL\n    AND [StartAtUtc] >= [PublishedAtUtc] AND [EndAtUtc] > [StartAtUtc])");
+                            t.HasCheckConstraint("CK_BiddingRequests_Publication", "([Status] = 0 AND [SettingsVersionId] IS NULL AND [StartAtUtc] IS NULL\r\n    AND [EndAtUtc] IS NULL AND [PublishedAtUtc] IS NULL)\r\nOR ([Status] BETWEEN 1 AND 6 AND [SettingsVersionId] IS NOT NULL\r\n    AND [DurationMinutes] IS NOT NULL AND [StartAtUtc] IS NOT NULL\r\n    AND [EndAtUtc] IS NOT NULL AND [PublishedAtUtc] IS NOT NULL\r\n    AND [StartAtUtc] >= [PublishedAtUtc] AND [EndAtUtc] > [StartAtUtc])");
                         });
                 });
 
@@ -490,13 +490,13 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_ChangeReason", "LEN(LTRIM(RTRIM([ChangeReason]))) > 0");
 
-                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Durations", "[MinimumDurationMinutes] > 0 AND [MinimumDurationMinutes] <= [DefaultDurationMinutes]\nAND [DefaultDurationMinutes] <= [MaximumDurationMinutes]\nAND [MaximumDurationMinutes] <= 525600\nAND [AwardWindowMinutes] BETWEEN 1 AND 525600");
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Durations", "[MinimumDurationMinutes] > 0 AND [MinimumDurationMinutes] <= [DefaultDurationMinutes]\r\nAND [DefaultDurationMinutes] <= [MaximumDurationMinutes]\r\nAND [MaximumDurationMinutes] <= 525600\r\nAND [AwardWindowMinutes] BETWEEN 1 AND 525600");
 
-                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Extensions", "[MaximumExtensions] BETWEEN 0 AND 1000\nAND [MaximumExtensionMinutes] BETWEEN 0 AND [MaximumDurationMinutes]\nAND ([AllowExtensions] = 0 OR ([MaximumExtensions] > 0 AND [MaximumExtensionMinutes] > 0))");
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Extensions", "[MaximumExtensions] BETWEEN 0 AND 1000\r\nAND [MaximumExtensionMinutes] BETWEEN 0 AND [MaximumDurationMinutes]\r\nAND ([AllowExtensions] = 0 OR ([MaximumExtensions] > 0 AND [MaximumExtensionMinutes] > 0))");
 
-                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_History", "([Id] = 1 AND [PreviousVersionId] IS NULL AND [ChangedByAdminUserId] IS NULL)\nOR ([PreviousVersionId] IS NOT NULL AND [PreviousVersionId] < [Id]\n    AND [ChangedByAdminUserId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_History", "([Id] = 1 AND [PreviousVersionId] IS NULL AND [ChangedByAdminUserId] IS NULL)\r\nOR ([PreviousVersionId] IS NOT NULL AND [PreviousVersionId] < [Id]\r\n    AND [ChangedByAdminUserId] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Reminders", "[ReminderBeforeMinutes] BETWEEN 0 AND 525600\nAND ([EnableDeadlineReminders] = 0 OR\n    ([ReminderBeforeMinutes] > 0 AND [ReminderBeforeMinutes] < [MinimumDurationMinutes]))");
+                            t.HasCheckConstraint("CK_ReverseBiddingSettingsVersions_Reminders", "[ReminderBeforeMinutes] BETWEEN 0 AND 525600\r\nAND ([EnableDeadlineReminders] = 0 OR\r\n    ([ReminderBeforeMinutes] > 0 AND [ReminderBeforeMinutes] < [MinimumDurationMinutes]))");
                         });
 
                     b.HasData(
@@ -579,7 +579,7 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_SupplierBids_Amounts", "[TotalAmount] > 0 AND [CurrentRevisionNumber] > 0");
 
-                            t.HasCheckConstraint("CK_SupplierBids_Withdrawal", "([Status] = 0 AND [WithdrawnAtUtc] IS NULL AND [WithdrawalReason] IS NULL)\nOR ([Status] = 1 AND [WithdrawnAtUtc] IS NOT NULL AND [WithdrawnAtUtc] >= [CreatedAtUtc]\n    AND [WithdrawalReason] IS NOT NULL AND LEN(LTRIM(RTRIM([WithdrawalReason]))) > 0)");
+                            t.HasCheckConstraint("CK_SupplierBids_Withdrawal", "([Status] = 0 AND [WithdrawnAtUtc] IS NULL AND [WithdrawalReason] IS NULL)\r\nOR ([Status] = 1 AND [WithdrawnAtUtc] IS NOT NULL AND [WithdrawnAtUtc] >= [CreatedAtUtc]\r\n    AND [WithdrawalReason] IS NOT NULL AND LEN(LTRIM(RTRIM([WithdrawalReason]))) > 0)");
                         });
                 });
 
@@ -1367,6 +1367,46 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_Reviews_Rating", "[Rating] BETWEEN 1 AND 5");
                         });
+                });
+
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Review.ReviewOperationReceipt", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(6)");
+
+                    b.Property<Guid>("BuyerUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CompletedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<long>("ReviewId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("VersionTicks")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OperationId");
+
+                    b.HasIndex("BuyerUserId", "OrderId", "ProductId");
+
+                    b.ToTable("ReviewOperationReceipts", (string)null);
                 });
 
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Supplier.Supplier", b =>

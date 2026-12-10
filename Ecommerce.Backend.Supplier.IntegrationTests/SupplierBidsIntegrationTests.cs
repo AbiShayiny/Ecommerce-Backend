@@ -34,6 +34,38 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
     private const string Bids = "/api/supplier/bidding/bids";
 
     [Fact]
+    public async Task VersionTwoSupplierReadsPreserveOfferAndRequestIdsAsDecimalStrings()
+    {
+        var buyer = await BuyerToken();
+        var supplier = await NewSupplier();
+        var product = await AddProduct(supplier.Id, fixture.RegistrationCategoryId, 10);
+        var request = await Publish(buyer, await NewRequest(buyer));
+        var offer = await Submit(supplier.Token, request, [QuoteItem(request.Items[0], product)]);
+
+        var page = await Read<SupplierBiddingPage<SupplierRequestSummaryV2>>(HttpStatusCode.OK, HttpMethod.Get,
+            Requests + "/v2", supplier.Token);
+        Assert.Contains(page.Items, item => item.Id == request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        var detail = await Read<SupplierRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Requests}/v2/{request.Id}", supplier.Token);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), detail.Request.Id);
+        Assert.Equal(request.Items[0].Id.ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(detail.Items).Id);
+        Assert.Equal(offer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), detail.OwnBid?.Id);
+        Assert.Equal(offer.Items[0].Id.ToString(System.Globalization.CultureInfo.InvariantCulture), detail.OwnBid?.Items[0].Id);
+
+        var own = await Read<SupplierBiddingPage<SupplierBidResponseV2>>(HttpStatusCode.OK, HttpMethod.Get,
+            Bids + "/v2", supplier.Token);
+        Assert.Equal(offer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(own.Items).Id);
+        var ownDetail = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Bids}/v2/{offer.Id}", supplier.Token);
+        Assert.Equal(offer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), ownDetail.Id);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), ownDetail.BiddingRequestId);
+        Assert.Equal(offer.Items[0].BiddingRequestItemId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Assert.Single(ownDetail.Items).BiddingRequestItemId);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{Bids}/v2/{offer.Id}", (await NewSupplier()).Token);
+    }
+
+    [Fact]
     public async Task ComparisonRequiresOwnershipAndOnlyAllowsEffectivelyOpenOrClosedRequests()
     {
         var owner = await BuyerToken();
@@ -119,6 +151,15 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.Equal(1, offer.CoveredItemCount);
         Assert.Equal(50m, offer.BasketCoveragePercentage);
         Assert.False(offer.CoversCompleteBasket);
+        var v2Comparison = await Read<BiddingComparisonResponseV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Buyer}/v2/{request.Id}/comparison", owner);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), v2Comparison.Request.Id);
+        Assert.Equal(request.Items.Select(item => item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            v2Comparison.RequestItems.Select(item => item.Id));
+        Assert.Equal(new[] { partial.Id, complete.Id }.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            v2Comparison.Quotations.Select(quote => quote.Id));
+        Assert.All(v2Comparison.Quotations.SelectMany(quote => quote.Items), line =>
+            Assert.Contains(line.BiddingRequestItemId, request.Items.Select(item => item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))));
         Assert.Equal(first.Id, Assert.Single(offer.UncoveredRequestItemIds));
         var quoted = Assert.Single(offer.Items);
         Assert.Equal(second.Id, quoted.BiddingRequestItemId);
@@ -209,6 +250,13 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
             await Expect(HttpStatusCode.Conflict, HttpMethod.Get, $"{Buyer}/{unavailable.Id}/ranking", owner);
 
         var empty = await Read<BiddingRankingResponse>(HttpStatusCode.OK, HttpMethod.Get, path, owner);
+        var v2Path = $"{Buyer}/v2/{open.Id}/ranking";
+        var emptyV2 = await Read<BiddingRankingResponseV2>(HttpStatusCode.OK, HttpMethod.Get, v2Path, owner);
+        Assert.Equal(open.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), emptyV2.BiddingRequestId);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, v2Path, other);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, v2Path, supplier.Token);
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, v2Path, null);
+        await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, v2Path + "?resultLimit=51", owner);
         Assert.Equal(open.Id, empty.BiddingRequestId);
         Assert.Equal(BiddingRequestStatus.Open, empty.Status);
         Assert.Equal(new BiddingRankingFactors(60, 25, 15), empty.EffectiveWeights);
@@ -262,6 +310,11 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         Assert.True(response.Headers.CacheControl?.NoStore);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         var ranking = json.Deserialize<BiddingRankingResponse>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var rankingV2 = await Read<BiddingRankingResponseV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Buyer}/v2/{request.Id}/ranking", owner);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), rankingV2.BiddingRequestId);
+        Assert.Equal(first.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), rankingV2.ItemRankings[0].BiddingRequestItemId);
+        Assert.Equal(aBid.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), rankingV2.ItemRankings[0].Offers[0].SupplierBidId);
         Assert.Equal(BiddingRequestStatus.Closed, ranking.Status);
         Assert.Equal("weighted-quotation-v1", ranking.Algorithm);
         Assert.Equal(3, ranking.TotalActiveQuotationCount);
@@ -361,6 +414,13 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, path + "?supplierId=1", owner.Token);
 
         var own = await Read<SupplierRankingFeedbackResponse>(HttpStatusCode.OK, HttpMethod.Get, path, owner.Token);
+        var v2Path = $"{Bids}/v2/{bid.Id}/ranking-feedback";
+        var v2 = await Read<SupplierRankingFeedbackResponseV2>(HttpStatusCode.OK, HttpMethod.Get, v2Path, owner.Token);
+        Assert.Equal(bid.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), v2.SupplierBidId);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), v2.BiddingRequestId);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, v2Path, other.Token);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, v2Path, buyer);
+        await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, v2Path + "?priceWeight=100", owner.Token);
         Assert.Equal(BiddingRequestStatus.Open, own.RequestStatus);
         Assert.Equal(SupplierBidStatus.Active, own.QuotationStatus);
         Assert.Equal(bid.Id, own.SupplierBidId);

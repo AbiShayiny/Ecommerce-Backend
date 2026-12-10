@@ -5,7 +5,7 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Review;
 public interface IReviewDeletionRepository
 {
     Task<ReviewDeletionOutcome> DeleteAsync(long reviewId, AuthenticatedJwtAccount account, Guid sessionId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, long? expectedVersionTicks = null);
 }
 
 public enum ReviewDeletionOutcome
@@ -14,5 +14,6 @@ public enum ReviewDeletionOutcome
     Unauthorized,
     Forbidden,
     NotFound,
-    ConcurrentDelete
+    ConcurrentDelete,
+    VersionConflict
 }

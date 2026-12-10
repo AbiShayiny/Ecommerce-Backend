@@ -25,6 +25,105 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 public sealed partial class ProductReviewsIntegrationTests
 {
     [Fact]
+    public async Task CreationReceiptSerializesDuplicatesAndRejectsConflictingReuse()
+    {
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var buyer = await CreateReviewBuyerAsync(scope.ServiceProvider);
+        var product = await CreateProductAsync(db);
+        var order = await CreatePurchaseAsync(db, product, buyer.UserId);
+        var operation = Guid.NewGuid();
+        async Task<HttpResponseMessage> Send(int rating)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/orders/{order}/review");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", buyer.Token);
+            request.Headers.Add("Review-Operation-Id", operation.ToString("D"));
+            request.Content = JsonContent.Create(new { productId = product.Id, rating, comment = "synthetic" });
+            return await fixture.Client.SendAsync(request);
+        }
+        var responses = await Task.WhenAll(Send(5), Send(5));
+        using var first = responses[0];
+        using var second = responses[1];
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        var duplicate = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+        await AssertConflictAsync(duplicate, "ReviewOperationCommitted");
+        using var conflict = await Send(4);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var receipt = await db.ReviewOperationReceipts.AsNoTracking().SingleAsync(row => row.OperationId == operation);
+        Assert.Equal(buyer.UserId, receipt.BuyerUserId);
+        Assert.Equal("create", receipt.Action);
+        Assert.Equal(receipt.ReviewId, (await db.Reviews.AsNoTracking().SingleAsync(row => row.OrderId == order)).Id);
+        async Task<HttpResponseMessage> Lookup(string key, string token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/review-operations/{key}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await fixture.Client.SendAsync(request);
+        }
+        using var found = await Lookup(operation.ToString("D"), buyer.Token);
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        using var json = JsonDocument.Parse(await found.Content.ReadAsStringAsync());
+        Assert.Equal("committed", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(receipt.ReviewId.ToString(), json.RootElement.GetProperty("reviewId").GetString());
+        var other = await CreateReviewBuyerAsync(scope.ServiceProvider);
+        using var foreign = await Lookup(operation.ToString("D"), other.Token);
+        using var missing = await Lookup(Guid.NewGuid().ToString("D"), buyer.Token);
+        using var invalid = await Lookup("invalid", buyer.Token);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var updateId = Guid.NewGuid();
+        async Task<HttpResponseMessage> Change(HttpMethod method, Guid key, long version, int rating = 4)
+        {
+            using var request = new HttpRequestMessage(method, $"/api/reviews/{receipt.ReviewId}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", buyer.Token);
+            request.Headers.Add("Review-Operation-Id", key.ToString("D"));
+            request.Headers.TryAddWithoutValidation("If-Match", $"\"review-{version}\"");
+            if (method == HttpMethod.Put) request.Content = JsonContent.Create(new { rating, comment = "updated synthetic" });
+            return await fixture.Client.SendAsync(request);
+        }
+        var initialVersion = receipt.VersionTicks!.Value;
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE dbo.ReviewOperationReceipts ADD CONSTRAINT CK_TestRejectReceipt CHECK (Action NOT IN ('update','delete'))");
+        try
+        {
+            var rejectedUpdate = Guid.NewGuid();
+            using var failedUpdate = await Change(HttpMethod.Put, rejectedUpdate, initialVersion);
+            Assert.Equal(HttpStatusCode.InternalServerError, failedUpdate.StatusCode);
+            Assert.False(await db.ReviewOperationReceipts.AsNoTracking().AnyAsync(row => row.OperationId == rejectedUpdate));
+            Assert.Equal(5, (await db.Reviews.AsNoTracking().SingleAsync(row => row.Id == receipt.ReviewId)).Rating);
+            var rejectedDelete = Guid.NewGuid();
+            using var failedDelete = await Change(HttpMethod.Delete, rejectedDelete, initialVersion);
+            Assert.Equal(HttpStatusCode.InternalServerError, failedDelete.StatusCode);
+            Assert.False(await db.ReviewOperationReceipts.AsNoTracking().AnyAsync(row => row.OperationId == rejectedDelete));
+            Assert.True(await db.Reviews.AsNoTracking().AnyAsync(row => row.Id == receipt.ReviewId));
+        }
+        finally { await db.Database.ExecuteSqlRawAsync("ALTER TABLE dbo.ReviewOperationReceipts DROP CONSTRAINT CK_TestRejectReceipt"); }
+        var updates = await Task.WhenAll(Change(HttpMethod.Put, updateId, initialVersion), Change(HttpMethod.Put, updateId, initialVersion));
+        using var update1 = updates[0]; using var update2 = updates[1];
+        Assert.Single(updates, response => response.StatusCode == HttpStatusCode.OK);
+        await AssertConflictAsync(Assert.Single(updates, response => response.StatusCode == HttpStatusCode.Conflict), "ReviewOperationCommitted");
+        using var changedPayload = await Change(HttpMethod.Put, updateId, initialVersion, 3);
+        Assert.Equal(HttpStatusCode.Conflict, changedPayload.StatusCode);
+        var updateReceipt = await db.ReviewOperationReceipts.AsNoTracking().SingleAsync(row => row.OperationId == updateId);
+        Assert.Equal("update", updateReceipt.Action);
+        var staleId = Guid.NewGuid();
+        using var stale = await Change(HttpMethod.Put, staleId, initialVersion);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.False(await db.ReviewOperationReceipts.AnyAsync(row => row.OperationId == staleId));
+        var deleteId = Guid.NewGuid();
+        var deletes = await Task.WhenAll(Change(HttpMethod.Delete, deleteId, updateReceipt.VersionTicks!.Value), Change(HttpMethod.Delete, deleteId, updateReceipt.VersionTicks.Value));
+        using var delete1 = deletes[0]; using var delete2 = deletes[1];
+        Assert.Single(deletes, response => response.StatusCode == HttpStatusCode.NoContent);
+        await AssertConflictAsync(Assert.Single(deletes, response => response.StatusCode == HttpStatusCode.Conflict), "ReviewOperationCommitted");
+        Assert.False(await db.Reviews.AsNoTracking().AnyAsync(row => row.Id == receipt.ReviewId));
+        Assert.True(await db.ReviewOperationReceipts.AsNoTracking().AnyAsync(row => row.OperationId == deleteId && row.Action == "delete"));
+        using var conflictingDelete = await Change(HttpMethod.Delete, deleteId, initialVersion);
+        Assert.Equal(HttpStatusCode.Conflict, conflictingDelete.StatusCode);
+        using var deletedReceipt = await Lookup(deleteId.ToString("D"), buyer.Token);
+        Assert.Equal(HttpStatusCode.OK, deletedReceipt.StatusCode);
+    }
+
+    [Fact]
     public async Task ConcurrentCreationPersistsOneReviewAndUpdatesPublicListing()
     {
         await using var scope = fixture.Services.CreateAsyncScope();
@@ -53,11 +152,11 @@ public sealed partial class ProductReviewsIntegrationTests
         Assert.Equal(plainText, saved.Comment);
         Assert.InRange(saved.CreatedAtUtc, before, DateTimeOffset.UtcNow);
         Assert.Null(saved.ModifiedAtUtc);
-        Assert.Equal(saved.Id, body.RootElement.GetProperty("id").GetInt64());
+        Assert.Equal(saved.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), body.RootElement.GetProperty("id").GetString());
         Assert.Equal("Anonymous", body.RootElement.GetProperty("reviewerDisplayName").GetString());
 
         using var listing = await GetJsonAsync($"/api/products/{product.Id}/reviews?pageSize=1");
-        Assert.Equal(saved.Id, Assert.Single(listing.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt64());
+        Assert.Equal(saved.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(listing.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
         Assert.Equal(1, listing.RootElement.GetProperty("totalReviewCount").GetInt32());
         Assert.Equal(5d, listing.RootElement.GetProperty("averageRating").GetDouble());
         using var again = await PostReviewAsync(order, buyer.Token, payload);

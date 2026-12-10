@@ -23,4 +23,9 @@ public interface ISupplierRepository
     Task<SupplierEntity?> ReplaceCollectionInformationAsync(
         Guid applicationUserId, long tokenVersion, string address, string district, string? instructions,
         CancellationToken cancellationToken);
+    Task<(SupplierEntity? Supplier, bool VersionConflict)> ReplaceCollectionInformationVersionedAsync(
+        Guid applicationUserId, long tokenVersion, byte[] expectedRowVersion, string address, string district,
+        string? instructions, CancellationToken cancellationToken);
+    Task<SupplierEntity?> GetCollectionInformationAsync(
+        Guid applicationUserId, long tokenVersion, CancellationToken cancellationToken);
 }

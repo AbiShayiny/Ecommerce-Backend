@@ -21,6 +21,20 @@ public sealed record OrderDetailsResponse(
     public PaymentInstructionsResponse? PaymentInstructions { get; init; }
 }
 
+// Supplier view intentionally omits Buyer identity, Supplier identity and Buyer payment instructions.
+public sealed record SupplierOrderDetailsResponse(
+    Guid OrderId,
+    OrderPaymentState OrderPaymentState,
+    decimal Total,
+    string Currency,
+    OrderPaymentDetailsResponse? Payment,
+    IReadOnlyList<OrderItemResponse> Items,
+    DateTime? CreatedAtUtc,
+    string FulfillmentProgress,
+    DateTime? PreparingAtUtc,
+    DateTime? ReadyAtUtc,
+    DateTime? CollectedAtUtc);
+
 public sealed record OrderPaymentDetailsResponse(
     PaymentMethod Method,
     PaymentStatus Status,

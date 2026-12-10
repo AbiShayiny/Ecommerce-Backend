@@ -14,8 +14,9 @@ public sealed class ReviewCreationRepository(ApplicationDbContext db, TimeProvid
     public async Task<ReviewCreationOutcome> CreateAsync(
         ReviewEntity review, AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
 
         // Match the payment and pickup lock order, and serialize writers for the same purchase.
         var order = await db.Orders.FromSqlInterpolated($"""
@@ -62,7 +63,7 @@ public sealed class ReviewCreationRepository(ApplicationDbContext db, TimeProvid
             return ReviewCreationOutcome.ReviewAlreadyExists;
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return ReviewCreationOutcome.Created;
     }
 

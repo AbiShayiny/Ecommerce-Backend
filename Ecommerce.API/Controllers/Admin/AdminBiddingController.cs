@@ -20,6 +20,11 @@ public sealed class AdminBiddingController(AdminBiddingReadService reads, IBiddi
     public async Task<ActionResult<AdminBiddingRequestPage>> List([FromQuery] AdminBiddingListQuery query, CancellationToken ct) =>
         Ok(await reads.ListAsync(query, ct));
 
+    [HttpGet("v2/requests")]
+    [ProducesResponseType<AdminBiddingRequestPageV2>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AdminBiddingRequestPageV2>> ListV2([FromQuery] AdminBiddingListQuery query, CancellationToken ct) =>
+        Ok(AdminBiddingRequestPageV2.From(await reads.ListAsync(query, ct)));
+
     [HttpGet("requests/{id}")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AdminBiddingRequestDetails>> Details(long id, CancellationToken ct)
@@ -28,6 +33,16 @@ public sealed class AdminBiddingController(AdminBiddingReadService reads, IBiddi
             return InvalidId();
         var details = await reads.DetailsAsync(id, ct);
         return details is null ? NotFound() : Ok(details);
+    }
+
+    [HttpGet("v2/requests/{id:long}")]
+    [ProducesResponseType<AdminBiddingRequestDetailsV2>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AdminBiddingRequestDetailsV2>> DetailsV2(long id, CancellationToken ct)
+    {
+        if (id <= 0) return InvalidId();
+        var details = await reads.DetailsAsync(id, ct);
+        return details is null ? NotFound() : Ok(AdminBiddingRequestDetailsV2.From(details));
     }
 
     [HttpGet("dashboard")]
@@ -42,6 +57,16 @@ public sealed class AdminBiddingController(AdminBiddingReadService reads, IBiddi
             return InvalidId();
         var timeline = await requests.GetTimelineAsync(null, id, query, ct);
         return timeline is null ? NotFound() : Ok(timeline);
+    }
+
+    [HttpGet("v2/requests/{id:long}/audit-history")]
+    [ProducesResponseType<BiddingTimelineResponseV2>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<BiddingTimelineResponseV2>> AuditV2(long id, [FromQuery] BiddingTimelineQuery query, CancellationToken ct)
+    {
+        if (id <= 0) return InvalidId();
+        var timeline = await requests.GetTimelineAsync(null, id, query, ct);
+        return timeline is null ? NotFound() : Ok(BiddingTimelineResponseV2.From(timeline));
     }
 
     private ActionResult InvalidId()

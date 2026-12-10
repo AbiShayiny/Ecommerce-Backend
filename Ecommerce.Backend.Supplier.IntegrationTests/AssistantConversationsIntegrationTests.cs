@@ -69,6 +69,60 @@ public sealed class AssistantConversationsIntegrationTests(SupplierIntegrationFi
         Assert.Equal(0, await db.AssistantMessages.CountAsync(message => message.ConversationId == conversationId));
     }
 
+    [Fact]
+    public async Task BuyerDiscoversOnlyOwnConversationsWithBoundedDeterministicPagination()
+    {
+        var firstBuyer = await CreateBuyerAsync();
+        var secondBuyer = await CreateBuyerAsync();
+        var firstCreated = await CreateConversationAsync(firstBuyer.Token);
+        var secondCreated = await CreateConversationAsync(firstBuyer.Token);
+        var foreignCreated = await CreateConversationAsync(secondBuyer.Token);
+
+        using var firstPage = await GetListAsync(firstBuyer.Token, "?page=1&pageSize=1");
+        Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
+        Assert.True(firstPage.Headers.CacheControl?.NoStore);
+        using var firstPayload = JsonDocument.Parse(await firstPage.Content.ReadAsStringAsync());
+        var firstRoot = firstPayload.RootElement;
+        Assert.Equal(1, firstRoot.GetProperty("page").GetInt32());
+        Assert.Equal(1, firstRoot.GetProperty("pageSize").GetInt32());
+        Assert.Equal(2, firstRoot.GetProperty("totalCount").GetInt32());
+        var firstItem = Assert.Single(firstRoot.GetProperty("items").EnumerateArray());
+        var firstPageId = firstItem.GetProperty("conversationId").GetGuid();
+        Assert.DoesNotContain(foreignCreated.ToString("D"), firstRoot.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        using var secondPage = await GetListAsync(firstBuyer.Token, "?page=2&pageSize=1");
+        Assert.Equal(HttpStatusCode.OK, secondPage.StatusCode);
+        using var secondPayload = JsonDocument.Parse(await secondPage.Content.ReadAsStringAsync());
+        var secondPageId = Assert.Single(secondPayload.RootElement.GetProperty("items").EnumerateArray())
+            .GetProperty("conversationId").GetGuid();
+        Assert.Equal(new[] { firstCreated, secondCreated }.Order().ToArray(), new[] { firstPageId, secondPageId }.Order().ToArray());
+
+        using var anonymous = await GetListAsync(null, "?page=1&pageSize=20");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var supplier = await GetListAsync(fixture.IssueToken((await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved)).UserId, UserRoles.Supplier), "?page=1");
+        Assert.Equal(HttpStatusCode.Forbidden, supplier.StatusCode);
+        using var invalid = await GetListAsync(firstBuyer.Token, "?pageSize=101");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var extra = await GetListAsync(firstBuyer.Token, "?page=1&unexpected=yes");
+        Assert.Equal(HttpStatusCode.BadRequest, extra.StatusCode);
+    }
+
+    private async Task<Guid> CreateConversationAsync(string token)
+    {
+        using var response = await PostAsync(token, "{}");
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("conversationId").GetGuid();
+    }
+
+    private async Task<HttpResponseMessage> GetListAsync(string? token, string query)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Route + query);
+        if (!string.IsNullOrWhiteSpace(token))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await fixture.Client.SendAsync(request);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{")]

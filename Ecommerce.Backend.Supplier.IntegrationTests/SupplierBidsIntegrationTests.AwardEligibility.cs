@@ -30,6 +30,10 @@ public sealed partial class SupplierBidsIntegrationTests
         await Cancel(buyer, cancelled, HttpStatusCode.OK);
 
         var path = AwardEligibilityPath(open.Id);
+        var pathV2 = $"{Buyer}/v2/{open.Id}/award-eligible-bids";
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, pathV2, null);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, pathV2, supplier.Token);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, pathV2, otherBuyer);
         await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, path, null);
         await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, supplier.Token);
         await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, fixture.IssueToken(fixture.AdminUserId, UserRoles.Admin));
@@ -46,6 +50,9 @@ public sealed partial class SupplierBidsIntegrationTests
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         await CloseForAwardEligibility(db, open.Id);
         var empty = await Read<BiddingAwardEligibilityResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+        var emptyV2 = await Read<BiddingAwardEligibilityV2>(HttpStatusCode.OK, HttpMethod.Get, pathV2, buyer);
+        Assert.Equal(open.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), emptyV2.BiddingRequestId);
+        Assert.Equal(open.Items.Select(item => item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)), emptyV2.MissingEligibleRequestItemIds);
         Assert.Equal(BiddingRequestStatus.Closed, empty.EffectiveStatus);
         Assert.Equal(open.SettingsVersionId, empty.SettingsVersionId);
         Assert.Equal(0, empty.TotalActiveQuotationCount);

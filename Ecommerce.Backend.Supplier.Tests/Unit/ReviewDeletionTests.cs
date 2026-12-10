@@ -52,6 +52,17 @@ public sealed class ReviewDeletionTests
     }
 
     [Fact]
+    public async Task MissingIfMatchReturnsPreconditionRequiredWithoutRepositoryAccess()
+    {
+        var repository = new Repository(ReviewDeletionOutcome.Deleted);
+        var (controller, _, _) = CreateController(repository);
+        controller.Request.Headers.Remove("If-Match");
+        var result = await controller.Delete(42, default);
+        Assert.Equal(428, ResultStatus(result));
+        Assert.Null(repository.Received);
+    }
+
+    [Fact]
     public async Task CancelledRequestDoesNotReachRepository()
     {
         var repository = new Repository(ReviewDeletionOutcome.Deleted);
@@ -87,8 +98,9 @@ public sealed class ReviewDeletionTests
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtOptions.SessionClaimType, sessionId.ToString())], "test"))
         };
         context.Features.Set(account);
+        context.Request.Headers.IfMatch = "\"review-639029376000000000\"";
         return (new ReviewsController(null!, new ReviewDeletionService(repository),
-            new UpdateReviewRequestValidator(), NullLogger<ReviewsController>.Instance)
+            new UpdateReviewRequestValidator(), NullLogger<ReviewsController>.Instance, null!)
         {
             ControllerContext = new ControllerContext { HttpContext = context }
         }, account, sessionId);
@@ -99,7 +111,7 @@ public sealed class ReviewDeletionTests
         public (long, AuthenticatedJwtAccount, Guid, CancellationToken)? Received { get; private set; }
 
         public Task<ReviewDeletionOutcome> DeleteAsync(long reviewId, AuthenticatedJwtAccount account, Guid sessionId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, long? expectedVersionTicks = null)
         {
             Received = (reviewId, account, sessionId, cancellationToken);
             return exception is null ? Task.FromResult(outcome) : Task.FromException<ReviewDeletionOutcome>(exception);

@@ -8,5 +8,5 @@ public interface IBuyerProfileService
 {
     Task<BuyerProfileResponse?> FindOwnedAsync(Guid applicationUserId, CancellationToken cancellationToken);
     Task<BuyerProfileUpdateResult> ReplaceOwnedAsync(
-        AuthenticatedJwtAccount account, UpdateBuyerProfileRequest request, CancellationToken cancellationToken);
+        AuthenticatedJwtAccount account, Guid sessionId, UpdateBuyerProfileRequest request, byte[] expectedVersion, CancellationToken cancellationToken);
 }

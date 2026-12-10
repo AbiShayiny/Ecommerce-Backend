@@ -72,6 +72,13 @@ public sealed class SupplierBidService(
         return new(items.Select(bid => ToResponse(bid, bid.Request, now)).ToArray(), query.Page, query.PageSize, total);
     }
 
+    public async Task<SupplierBidResponse?> GetOwnBidAsync(int supplier, long bidId, CancellationToken ct)
+    {
+        if (bidId <= 0) return null;
+        var bid = await bids.FindOwnBidAsync(supplier, bidId, includeItems: true, ct);
+        return bid is null ? null : ToResponse(bid, bid.Request, clock.GetUtcNow());
+    }
+
     public async Task<SupplierRankingFeedbackResult> GetRankingFeedbackAsync(int supplier, long bidId,
         ClaimsPrincipal principal, AuthenticatedJwtAccount account, CancellationToken ct)
     {

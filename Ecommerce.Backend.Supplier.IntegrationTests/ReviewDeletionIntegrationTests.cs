@@ -34,9 +34,23 @@ public sealed partial class ProductReviewsIntegrationTests
         using var create = await PostReviewAsync(order, buyer.Token, new { productId = product.Id, rating = 2, comment = "First" });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         using var created = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
-        var id = created.RootElement.GetProperty("id").GetInt64();
+        var id = long.Parse(created.RootElement.GetProperty("id").GetString()!);
+        using (var ownLookupRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/orders/{order}/reviews/{product.Id}"))
+        {
+            ownLookupRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", buyer.Token);
+            using var ownLookup = await fixture.Client.SendAsync(ownLookupRequest);
+            Assert.Equal(HttpStatusCode.OK, ownLookup.StatusCode);
+            using var ownedJson = JsonDocument.Parse(await ownLookup.Content.ReadAsStringAsync());
+            Assert.Equal(id.ToString(System.Globalization.CultureInfo.InvariantCulture), ownedJson.RootElement.GetProperty("id").GetString());
+        }
+        using (var foreignLookupRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/orders/{order}/reviews/{product.Id}"))
+        {
+            foreignLookupRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", other.Token);
+            using var foreignLookup = await fixture.Client.SendAsync(foreignLookupRequest);
+            Assert.Equal(HttpStatusCode.NotFound, foreignLookup.StatusCode);
+        }
         using var firstListing = await GetJsonAsync(path);
-        Assert.Equal(id, Assert.Single(firstListing.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt64());
+        Assert.Equal(id.ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(firstListing.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
 
         using var update = await PutReviewAsync(id, buyer.Token, new { rating = 4, comment = "Edited" });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
@@ -93,7 +107,7 @@ public sealed partial class ProductReviewsIntegrationTests
         await AssertConflictAsync(Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict), "ReviewAlreadyExists");
         using var final = await GetJsonAsync(path);
         var item = Assert.Single(final.RootElement.GetProperty("items").EnumerateArray());
-        Assert.NotEqual(id, item.GetProperty("id").GetInt64());
+        Assert.NotEqual(id.ToString(System.Globalization.CultureInfo.InvariantCulture), item.GetProperty("id").GetString());
         Assert.Equal("Anonymous", item.GetProperty("reviewerDisplayName").GetString());
         Assert.Equal(1, final.RootElement.GetProperty("totalReviewCount").GetInt32());
         Assert.Equal(5d, final.RootElement.GetProperty("averageRating").GetDouble());
@@ -145,7 +159,7 @@ public sealed partial class ProductReviewsIntegrationTests
         Assert.Equal(2, first.RootElement.GetProperty("totalReviewCount").GetInt32());
         Assert.Equal(2, first.RootElement.GetProperty("totalPages").GetInt32());
         Assert.Equal(2.5d, first.RootElement.GetProperty("averageRating").GetDouble());
-        Assert.Equal(remaining, Assert.Single(first.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt64());
+        Assert.Equal(remaining.ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(first.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
         Assert.Equal("Other buyer", Assert.Single(second.RootElement.GetProperty("items").EnumerateArray()).GetProperty("comment").GetString());
         Assert.Null(await db.Reviews.Where(row => row.OrderId == otherOrder).Select(row => row.ModifiedAtUtc).SingleAsync());
         using var stillEditable = await PutReviewAsync(remaining, buyer.Token, new { rating = 2 });
@@ -236,6 +250,7 @@ public sealed partial class ProductReviewsIntegrationTests
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
+        request.Headers.TryAddWithoutValidation("If-Match", await GetReviewVersionTagAsync(reviewId));
         if (body is not null)
         {
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");

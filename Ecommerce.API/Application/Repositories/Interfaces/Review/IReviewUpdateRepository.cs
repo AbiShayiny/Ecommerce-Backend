@@ -6,7 +6,7 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Review;
 public interface IReviewUpdateRepository
 {
     Task<ReviewUpdatePersistenceResult> UpdateAsync(long reviewId, int rating, string? comment,
-        AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken);
+        AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken, long? expectedVersionTicks = null);
 }
 
 public enum ReviewUpdateOutcome
@@ -16,6 +16,7 @@ public enum ReviewUpdateOutcome
     Forbidden,
     NotFound,
     ConcurrentUpdate
+    ,VersionConflict
 }
 
 public sealed record ReviewUpdatePersistenceResult(ReviewUpdateOutcome Outcome, ReviewEntity? Review = null);

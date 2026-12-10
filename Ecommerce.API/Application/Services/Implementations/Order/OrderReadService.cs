@@ -21,6 +21,15 @@ public sealed class OrderReadService(IOrderReadRepository repository)
         return new SupplierOrderListResponse(items, query.Page, query.PageSize, totalCount, totalPages);
     }
 
+    public async Task<SupplierOrderDetailsResponse?> FindSupplierOwnedAsync(
+        AuthenticatedJwtAccount account, Guid orderId, CancellationToken cancellationToken)
+    {
+        var supplierId = await repository.FindEligibleSupplierIdAsync(account.UserId, account.TokenVersion, cancellationToken);
+        return supplierId is null
+            ? null
+            : await repository.FindSupplierOwnedAsync(orderId, supplierId.Value, cancellationToken);
+    }
+
     public async Task<BuyerOrderHistoryResponse> ListOwnedAsync(
         Guid buyerUserId, BuyerOrderHistoryQuery query, CancellationToken cancellationToken)
     {

@@ -5,6 +5,7 @@ using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Product;
 using Ecommerce_Backend.Domain.Constants;
+using Ecommerce_Backend.Domain.Entities.Supplier;
 using Ecommerce_Backend.Domain.Enums.Product;
 using Ecommerce_Backend.Domain.Enums.Supplier;
 using Ecommerce_Backend.Infrastructure.Data;
@@ -68,7 +69,8 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             if (product.ModerationStatus != ProductModerationStatus.Active ||
                 !product.Images.Any(image => image.ModerationStatus == ProductImageModerationStatus.Approved) ||
                 !(await productValidator.ValidateAsync(persistedFields, cancellationToken)).IsValid ||
-                !await categories.IsElectronicsEligibleAsync(product.CategoryId, cancellationToken))
+                !await categories.IsElectronicsEligibleAsync(product.CategoryId, cancellationToken) ||
+                !await IsAssignedCategoryAsync(supplierId.Value, product.CategoryId, cancellationToken))
             {
                 return new(PublishProductStatus.PublicationRequirementsNotMet);
             }
@@ -166,7 +168,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
 
                 var category = (await categories.ListPublicAsync(cancellationToken))
                     .SingleOrDefault(candidate => candidate.Id == request.CategoryId);
-                if (category is null)
+                if (category is null || !await IsAssignedCategoryAsync(supplierId.Value, request.CategoryId, cancellationToken))
                 {
                     return new(UpdateProductStatus.InvalidCategory);
                 }
@@ -210,7 +212,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
 
             var category = (await categories.ListPublicAsync(cancellationToken))
                 .SingleOrDefault(candidate => candidate.Id == request.CategoryId);
-            if (category is null)
+            if (category is null || !await IsAssignedCategoryAsync(supplierId.Value, request.CategoryId, cancellationToken))
             {
                 return new(CreateProductDraftStatus.InvalidCategory);
             }
@@ -221,6 +223,10 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             await transaction.CommitAsync(cancellationToken);
             return new(CreateProductDraftStatus.Created, response);
         }
+
+        private Task<bool> IsAssignedCategoryAsync(int supplierId, int categoryId, CancellationToken cancellationToken) =>
+            dbContext.Set<SupplierCategory>().AnyAsync(
+                assignment => assignment.SupplierId == supplierId && assignment.CategoryId == categoryId, cancellationToken);
 
         private async Task<int?> ResolveEligibleSupplierAsync(
             AuthenticatedJwtAccount account, CancellationToken cancellationToken)

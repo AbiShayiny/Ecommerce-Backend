@@ -29,18 +29,26 @@ public sealed partial class ProductReviewsIntegrationTests
         await InsertReviewAsync(db, order, product.Id, 2, "original", created);
         await InsertReviewAsync(db, recentOrder, product.Id, 3, null, created.AddDays(1));
         var initial = await db.Reviews.AsNoTracking().SingleAsync(review => review.OrderId == order);
+        var staleVersion = await GetReviewVersionTagAsync(initial.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var initialCollection = await db.Orders.Where(row => row.Id == order)
             .Select(row => row.CollectedAtUtc).SingleAsync();
         var before = DateTimeOffset.UtcNow;
 
         using var response = await PutReviewAsync(initial.Id, buyer.Token, new { rating = 5, comment = "  <b>literal</b>  " });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(response.Headers.ETag);
+        Assert.NotEqual(staleVersion, response.Headers.ETag!.ToString());
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(new[] { "comment", "createdAtUtc", "id", "rating", "reviewerDisplayName" },
             body.RootElement.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(initial.Id, body.RootElement.GetProperty("id").GetInt64());
+        Assert.Equal(initial.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), body.RootElement.GetProperty("id").GetString());
         Assert.Equal("Anonymous", body.RootElement.GetProperty("reviewerDisplayName").GetString());
+
+        using var stale = await PutReviewWithTagAsync(initial.Id, buyer.Token, new { rating = 1 }, staleVersion);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var missingVersion = await PutReviewWithTagAsync(initial.Id, buyer.Token, new { rating = 1 }, string.Empty);
+        Assert.Equal((HttpStatusCode)428, missingVersion.StatusCode);
 
         var saved = await db.Reviews.AsNoTracking().SingleAsync(review => review.OrderId == order);
         Assert.Equal(initial.Id, saved.Id);
@@ -58,7 +66,7 @@ public sealed partial class ProductReviewsIntegrationTests
         using var editedPage = await GetJsonAsync($"/api/products/{product.Id}/reviews?pageSize=1&page=2");
         Assert.Equal(3, Assert.Single(firstPage.RootElement.GetProperty("items").EnumerateArray()).GetProperty("rating").GetInt32());
         var edited = Assert.Single(editedPage.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal(saved.Id, edited.GetProperty("id").GetInt64());
+        Assert.Equal(saved.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), edited.GetProperty("id").GetString());
         Assert.Equal("<b>literal</b>", edited.GetProperty("comment").GetString());
         Assert.Equal(2, editedPage.RootElement.GetProperty("totalReviewCount").GetInt32());
         Assert.Equal(4d, editedPage.RootElement.GetProperty("averageRating").GetDouble());
@@ -166,7 +174,8 @@ public sealed partial class ProductReviewsIntegrationTests
             PutReviewAsync(id, buyer.Token, new { rating = 2, comment = "two" }));
         using var first = responses[0];
         using var second = responses[1];
-        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.PreconditionFailed);
         var saved = await db.Reviews.AsNoTracking().SingleAsync(review => review.OrderId == order);
         Assert.Contains((saved.Rating, saved.Comment), new (int, string?)[] { (1, "one"), (2, "two") });
         Assert.Equal(created, saved.CreatedAtUtc);
@@ -239,7 +248,14 @@ public sealed partial class ProductReviewsIntegrationTests
     private Task<HttpResponseMessage> PutReviewAsync(long id, string? token, object payload) =>
         PutReviewJsonAsync(id.ToString(), token, JsonSerializer.Serialize(payload));
 
-    private async Task<HttpResponseMessage> PutReviewJsonAsync(string id, string? token, string json)
+    private Task<HttpResponseMessage> PutReviewWithTagAsync(long id, string? token, object payload, string? etag) =>
+        SendReviewPutAsync(id.ToString(System.Globalization.CultureInfo.InvariantCulture), token,
+            JsonSerializer.Serialize(payload), etag);
+
+    private Task<HttpResponseMessage> PutReviewJsonAsync(string id, string? token, string json) =>
+        SendReviewPutAsync(id, token, json, null);
+
+    private async Task<HttpResponseMessage> SendReviewPutAsync(string id, string? token, string json, string? suppliedTag)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/reviews/{id}")
         {
@@ -249,7 +265,19 @@ public sealed partial class ProductReviewsIntegrationTests
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
+        var tag = suppliedTag ?? await GetReviewVersionTagAsync(id);
+        if (!string.IsNullOrEmpty(tag)) request.Headers.TryAddWithoutValidation("If-Match", tag);
 
         return await fixture.Client.SendAsync(request);
+    }
+
+    private async Task<string> GetReviewVersionTagAsync(string id)
+    {
+        if (!long.TryParse(id, out var reviewId)) return "\"review-639029376000000000\"";
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var timestamp = await db.Reviews.AsNoTracking().Where(row => row.Id == reviewId)
+            .Select(row => row.ModifiedAtUtc ?? row.CreatedAtUtc).SingleOrDefaultAsync();
+        return $"\"review-{(timestamp == default ? 639029376000000000L : timestamp.UtcTicks).ToString(System.Globalization.CultureInfo.InvariantCulture)}\"";
     }
 }

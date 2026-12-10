@@ -7,10 +7,10 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Review;
 public sealed class ReviewDeletionService(IReviewDeletionRepository repository) : IReviewDeletionService
 {
     public Task<ReviewDeletionOutcome> DeleteAsync(long reviewId, AuthenticatedJwtAccount account, Guid sessionId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, long? expectedVersionTicks = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(reviewId);
-        return repository.DeleteAsync(reviewId, account, sessionId, cancellationToken);
+        return repository.DeleteAsync(reviewId, account, sessionId, cancellationToken, expectedVersionTicks);
     }
 }

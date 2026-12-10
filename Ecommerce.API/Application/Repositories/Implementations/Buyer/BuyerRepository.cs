@@ -20,7 +20,7 @@ public sealed class BuyerRepository(ApplicationDbContext dbContext) : IBuyerRepo
         select new BuyerProfileResponse(buyer.FullName, user.Email, buyer.Phone, buyer.Address, buyer.District);
 
     public async Task<BuyerProfileUpdateResult> ReplaceProfileAsync(
-        Guid applicationUserId, long tokenVersion, UpdateBuyerProfileRequest request, CancellationToken cancellationToken)
+        Guid applicationUserId, long tokenVersion, Guid sessionId, UpdateBuyerProfileRequest request, byte[] expectedVersion, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, cancellationToken);
@@ -48,6 +48,22 @@ public sealed class BuyerRepository(ApplicationDbContext dbContext) : IBuyerRepo
         if (buyer is null)
         {
             return new(null);
+        }
+
+        var now = DateTime.UtcNow;
+        var session = await dbContext.AuthSessions.FromSqlInterpolated($"""
+            SELECT * FROM [dbo].[AuthSessions] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [Id] = {sessionId} AND [UserId] = {applicationUserId}
+            """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (session is null || session.Role != UserRoles.Buyer || session.RevokedAtUtc.HasValue ||
+            session.IdleExpiresAtUtc <= now || session.AbsoluteExpiresAtUtc <= now)
+            return new(null, IsUnauthorized: true);
+
+        var current = new BuyerProfileResponse(buyer.FullName, user.Email, buyer.Phone, buyer.Address, buyer.District);
+        if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            BuyerProfileVersion.Calculate(current), expectedVersion))
+        {
+            return new(null, IsStale: true);
         }
 
         if (buyer.ReplaceProfile(request.FullName, request.Phone, request.Address, request.District))
