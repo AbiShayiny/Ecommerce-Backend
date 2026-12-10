@@ -1,7 +1,7 @@
 namespace Ecommerce_Backend.Application.DTOs.Review;
 
 public sealed record ProductReviewResponse(
-    long Id, int Rating, string? Comment, DateTimeOffset CreatedAtUtc, string ReviewerDisplayName);
+    string Id, int Rating, string? Comment, DateTimeOffset CreatedAtUtc, string ReviewerDisplayName);
 
 public sealed record ProductReviewsResponse(
     IReadOnlyList<ProductReviewResponse> Items,

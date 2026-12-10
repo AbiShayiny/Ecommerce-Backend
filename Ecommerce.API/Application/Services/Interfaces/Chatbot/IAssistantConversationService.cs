@@ -18,6 +18,10 @@ public interface IAssistantConversationService
         Guid sessionId,
         AssistantConversationHistoryQuery query,
         CancellationToken cancellationToken);
+
+    Task<AssistantConversationListResult> ListOwnedAsync(
+        Guid buyerUserId, long tokenVersion, Guid sessionId,
+        AssistantConversationListQuery query, CancellationToken cancellationToken);
 }
 
 public sealed record AssistantConversationCreationResult(
@@ -34,3 +38,7 @@ public enum AssistantConversationServiceOutcome
 public sealed record AssistantConversationHistoryResult(
     AssistantConversationHistoryReadOutcome Outcome,
     AssistantConversationHistoryResponse? History = null);
+
+public sealed record AssistantConversationListResult(
+    AssistantConversationHistoryReadOutcome Outcome,
+    AssistantConversationListResponse? Conversations = null);

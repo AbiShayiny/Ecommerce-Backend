@@ -56,6 +56,11 @@ public sealed class AssistantConversationsControllerTests
 
     private sealed class FailingConversationService(Exception failure) : IAssistantConversationService
     {
+        public Task<AssistantConversationListResult> ListOwnedAsync(
+            Guid buyerUserId, long tokenVersion, Guid sessionId,
+            AssistantConversationListQuery query, CancellationToken cancellationToken) =>
+            Task.FromException<AssistantConversationListResult>(failure);
+
         public Task<AssistantConversationCreationResult> CreateAsync(
             Guid buyerUserId,
             long tokenVersion,

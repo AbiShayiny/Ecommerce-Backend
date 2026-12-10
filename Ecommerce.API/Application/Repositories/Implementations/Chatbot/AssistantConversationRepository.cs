@@ -1,4 +1,5 @@
 using System.Data;
+using Ecommerce_Backend.Application.DTOs.Chatbot;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Chatbot;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Chatbot;
@@ -12,6 +13,31 @@ public sealed class AssistantConversationRepository(
     ApplicationDbContext db,
     IServiceScopeFactory scopeFactory) : IAssistantConversationRepository
 {
+    public async Task<AssistantConversationListReadResult> ListOwnedAsync(
+        Guid buyerUserId, long tokenVersion, Guid sessionId, int page, int pageSize,
+        CancellationToken cancellationToken)
+    {
+        if (page < 1 || pageSize is < 1 or > 100 || ((long)page - 1) * pageSize > int.MaxValue)
+            return new(AssistantConversationHistoryReadOutcome.InvalidRequest);
+        if (buyerUserId == Guid.Empty || tokenVersion < 0 || sessionId == Guid.Empty)
+            return new(AssistantConversationHistoryReadOutcome.Unauthorized);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var authorization = await LockAndValidateBuyerAsync(buyerUserId, tokenVersion, sessionId, cancellationToken);
+        if (authorization.Status != BuyerAuthorizationStatus.Authorized)
+            return new(authorization.Status == BuyerAuthorizationStatus.Forbidden
+                ? AssistantConversationHistoryReadOutcome.Forbidden
+                : AssistantConversationHistoryReadOutcome.Unauthorized);
+
+        var owned = db.AssistantConversations.AsNoTracking().Where(x => x.BuyerId == authorization.BuyerId);
+        var count = await owned.CountAsync(cancellationToken);
+        var items = await owned.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(x => new AssistantConversationListItem(x.Id, x.CreatedAtUtc)).ToListAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(AssistantConversationHistoryReadOutcome.Retrieved, items, count);
+    }
+
     public async Task<AssistantConversationCreationOutcome> CreateAsync(
         Guid conversationId,
         Guid buyerUserId,

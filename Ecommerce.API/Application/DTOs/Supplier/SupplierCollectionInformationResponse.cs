@@ -4,4 +4,5 @@ public sealed record SupplierCollectionInformationResponse(
     string CollectionAddress,
     string CollectionDistrict,
     string? CollectionInstructions,
-    DateTime CollectionDetailsAttestedAtUtc);
+    DateTime? CollectionDetailsAttestedAtUtc,
+    byte[] RowVersion);

@@ -57,6 +57,7 @@ public sealed class ApplicationDbContext
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
     public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<ReviewOperationReceipt> ReviewOperationReceipts => Set<ReviewOperationReceipt>();
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<NotificationEntity> Notifications => Set<NotificationEntity>();

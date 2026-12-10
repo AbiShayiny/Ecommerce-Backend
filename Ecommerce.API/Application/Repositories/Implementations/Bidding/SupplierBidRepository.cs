@@ -61,7 +61,7 @@ public sealed class SupplierBidRepository(ApplicationDbContext db, IProductRepos
 
     public Task<SupplierBid?> FindOwnBidAsync(int supplierId, long bidId, bool includeItems, CancellationToken ct)
     {
-        IQueryable<SupplierBid> bids = db.SupplierBids;
+        IQueryable<SupplierBid> bids = db.SupplierBids.Include(bid => bid.Request);
         if (includeItems)
             bids = bids.Include(bid => bid.Items);
         return bids.SingleOrDefaultAsync(bid => bid.SupplierId == supplierId && bid.Id == bidId, ct);

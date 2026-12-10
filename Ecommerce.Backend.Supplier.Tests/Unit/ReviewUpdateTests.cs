@@ -126,7 +126,7 @@ public sealed class ReviewUpdateTests
         public long? RequestedId { get; private set; }
 
         public Task<ReviewUpdatePersistenceResult> UpdateAsync(long reviewId, int rating, string? comment,
-            AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken)
+            AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken, long? expectedVersionTicks = null)
         {
             RequestedId = reviewId;
             return Task.FromResult(result);

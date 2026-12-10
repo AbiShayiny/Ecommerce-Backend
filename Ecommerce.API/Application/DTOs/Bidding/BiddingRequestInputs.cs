@@ -63,6 +63,61 @@ public sealed record SaveBiddingDraft : IValidatableObject
     }
 }
 
+// The v2 write contract keeps request and requirement IDs exact in JavaScript clients.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BiddingRequestItemInputV2 : IValidatableObject
+{
+    public string? Id { get; init; }
+    [Range(1, int.MaxValue)] public int CategoryId { get; init; }
+    [Range(1, int.MaxValue)] public int? ReferenceProductId { get; init; }
+    [Required, StringLength(BiddingRequestItem.ProductNameLimit)] public string ProductName { get; init; } = string.Empty;
+    [Range(1, int.MaxValue)] public int Quantity { get; init; }
+    [Required, StringLength(BiddingRequestItem.SpecificationsLimit)] public string Specifications { get; init; } = string.Empty;
+    [BiddingBudget] public decimal? TargetBudget { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Id is not null && (!long.TryParse(Id, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var id) || id <= 0))
+            yield return new ValidationResult("Item ID must be an exact positive Int64 decimal string.", [nameof(Id)]);
+    }
+
+    internal BiddingRequestItemInput ToLegacy() => new()
+    {
+        Id = Id is null ? null : long.Parse(Id, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture),
+        CategoryId = CategoryId, ReferenceProductId = ReferenceProductId, ProductName = ProductName,
+        Quantity = Quantity, Specifications = Specifications, TargetBudget = TargetBudget
+    };
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveBiddingDraftV2 : IValidatableObject
+{
+    [Required, StringLength(BiddingRequest.TitleLimit)] public string Title { get; init; } = string.Empty;
+    [Required, StringLength(BiddingRequest.DeliveryLocationLimit)] public string DeliveryLocation { get; init; } = string.Empty;
+    [BiddingBudget] public decimal? TargetBudget { get; init; }
+    [Range(1, ReverseBiddingSettingsVersion.MaximumAllowedMinutes)] public int? DurationMinutes { get; init; }
+    [JsonConverter(typeof(ScheduledStartJsonConverter))] public DateTimeOffset? RequestedStartAtUtc { get; init; }
+    [Required, MinLength(1), MaxLength(BiddingRequest.ItemLimit)] public BiddingRequestItemInputV2[] Items { get; init; } = [];
+    [MinLength(8), MaxLength(8)] public byte[]? RowVersion { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Items.Any(item => item is null))
+            yield return new ValidationResult("Each requirement must be an object.", [nameof(Items)]);
+        else if (Items.Where(item => item.Id is not null).GroupBy(item => item.Id, StringComparer.Ordinal).Any(group => group.Count() > 1))
+            yield return new ValidationResult("Item IDs must be unique.", [nameof(Items)]);
+    }
+
+    public SaveBiddingDraft ToLegacy() => new()
+    {
+        Title = Title, DeliveryLocation = DeliveryLocation, TargetBudget = TargetBudget,
+        DurationMinutes = DurationMinutes, RequestedStartAtUtc = RequestedStartAtUtc,
+        RowVersion = RowVersion, Items = Items.Select(item => item.ToLegacy()).ToArray()
+    };
+}
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PublishBiddingDraft
 {

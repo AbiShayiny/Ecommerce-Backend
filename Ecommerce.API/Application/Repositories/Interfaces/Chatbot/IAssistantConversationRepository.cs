@@ -1,3 +1,4 @@
+using Ecommerce_Backend.Application.DTOs.Chatbot;
 using Ecommerce_Backend.Domain.Entities.Chatbot;
 
 namespace Ecommerce_Backend.Application.Repositories.Interfaces.Chatbot;
@@ -19,6 +20,10 @@ public interface IAssistantConversationRepository
         Guid sessionId,
         int pageSize,
         long? beforeSequence,
+        CancellationToken cancellationToken);
+
+    Task<AssistantConversationListReadResult> ListOwnedAsync(
+        Guid buyerUserId, long tokenVersion, Guid sessionId, int page, int pageSize,
         CancellationToken cancellationToken);
 }
 
@@ -63,3 +68,8 @@ public sealed record AssistantConversationHistorySnapshot(
 public sealed record AssistantConversationHistoryReadResult(
     AssistantConversationHistoryReadOutcome Outcome,
     AssistantConversationHistorySnapshot? Snapshot = null);
+
+public sealed record AssistantConversationListReadResult(
+    AssistantConversationHistoryReadOutcome Outcome,
+    IReadOnlyList<AssistantConversationListItem>? Items = null,
+    int TotalCount = 0);

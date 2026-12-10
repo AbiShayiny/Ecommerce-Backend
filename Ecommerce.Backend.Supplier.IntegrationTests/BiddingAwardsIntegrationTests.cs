@@ -5,6 +5,7 @@ using Ecommerce.Backend.Supplier.IntegrationTests.Infrastructure;
 using Ecommerce_Backend.Application.DTOs.Bidding;
 using Ecommerce_Backend.Application.DTOs.Cart;
 using Ecommerce_Backend.Application.DTOs.Notification;
+using Ecommerce_Backend.Application.DTOs.Order;
 using Ecommerce_Backend.Application.Services.Implementations.Bidding;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Bidding;
@@ -86,13 +87,67 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
         var historical = await Read<BiddingAwardResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer.Token);
         Assert.Equal(award.AwardId, historical.AwardId);
         Assert.Equal(award.MerchandiseTotal, historical.MerchandiseTotal);
+        var historicalV2 = await Read<BiddingAwardResponseV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{BuyerRequests}/v2/{request.Id}/award", buyer.Token);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), historicalV2.BiddingRequestId);
+        Assert.Equal(award.AwardId, historicalV2.AwardId);
+        Assert.All(historicalV2.Suppliers.SelectMany(supplier => supplier.Items), line =>
+        {
+            Assert.Contains(line.BiddingRequestItemId, request.Items.Select(item => item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.Matches("^[1-9][0-9]*$", line.SupplierBidId);
+            Assert.Matches("^[1-9][0-9]*$", line.SupplierBidItemId);
+        });
         await Expect(HttpStatusCode.NotFound, HttpMethod.Get, path, foreign.Token);
         await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{BuyerRequests}/{request.Id}/orders", foreign.Token);
         var orders = await Read<BiddingGeneratedOrders>(HttpStatusCode.OK, HttpMethod.Get, $"{BuyerRequests}/{request.Id}/orders", buyer.Token);
         Assert.Equal(2, orders.Orders.Count);
+        var ordersV2 = await Read<BiddingGeneratedOrdersV2>(HttpStatusCode.OK, HttpMethod.Get, $"{BuyerRequests}/v2/{request.Id}/orders", buyer.Token);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), ordersV2.BiddingRequestId);
+        Assert.Equal(orders.AwardId, ordersV2.AwardId);
+        Assert.Equal(2, ordersV2.Orders.Count);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"{BuyerRequests}/v2/{request.Id}/orders", foreign.Token);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, $"{BuyerRequests}/v2/{request.Id}/orders", first.Token);
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, $"{BuyerRequests}/v2/{request.Id}/orders", null);
         var firstOrder = orders.Orders.Single(order => order.SupplierId == first.Id);
         Assert.Equal(38m, firstOrder.Total);
         Assert.Equal(new[] { 8m, 11m }, firstOrder.Items.Select(line => line.UnitPrice));
+        var supplierDetails = await Read<SupplierOrderDetailsResponse>(HttpStatusCode.OK, HttpMethod.Get,
+            $"/api/supplier/orders/{firstOrder.OrderId:D}", first.Token);
+        Assert.Equal(firstOrder.OrderId, supplierDetails.OrderId);
+        Assert.Equal(new[] { 8m, 11m }, supplierDetails.Items.Select(item => item.UnitPrice));
+        Assert.Equal(PaymentStatus.Unpaid, supplierDetails.Payment!.Status);
+        Assert.DoesNotContain("Buyer", System.Text.Json.JsonSerializer.Serialize(supplierDetails), StringComparison.OrdinalIgnoreCase);
+        using (var rawDetails = await Send(HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", first.Token))
+        {
+            Assert.Equal(HttpStatusCode.OK, rawDetails.StatusCode);
+            var body = await rawDetails.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("buyer", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("reference", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("email", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("phone", body, StringComparison.OrdinalIgnoreCase);
+        }
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", null);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", buyer.Token);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", fixture.AdminAccessToken);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"/api/supplier/orders/{Guid.NewGuid():D}", first.Token);
+        await Expect(HttpStatusCode.BadRequest, HttpMethod.Get, $"/api/supplier/orders/{Guid.Empty:D}", first.Token);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, "/api/supplier/orders/not-a-guid", first.Token);
+        await db.Suppliers.Where(supplier => supplier.Id == first.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(supplier => supplier.ApprovalStatus, SupplierApprovalStatus.Pending));
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", first.Token);
+        await db.Suppliers.Where(supplier => supplier.Id == first.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(supplier => supplier.ApprovalStatus, SupplierApprovalStatus.Approved));
+        await db.Users.Where(user => user.Id == first.UserId)
+            .ExecuteUpdateAsync(update => update.SetProperty(user => user.IsActive, false));
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", first.Token);
+        await db.Users.Where(user => user.Id == first.UserId)
+            .ExecuteUpdateAsync(update => update.SetProperty(user => user.IsActive, true));
+        await db.AuthSessions.Where(session => session.UserId == first.UserId)
+            .ExecuteUpdateAsync(update => update.SetProperty(session => session.RevokedAtUtc, DateTime.UtcNow));
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", first.Token);
+        first.Token = fixture.IssueToken(first.UserId, UserRoles.Supplier);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", second.Token);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, $"/api/supplier/orders/{firstOrder.OrderId:D}", loser.Token);
         Assert.All(orders.Orders, order => Assert.Equal(PaymentStatus.Unpaid, order.Payment!.Status));
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"/api/supplier/orders/{firstOrder.OrderId}/payment/confirm", first.Token,
             new { fundsReceived = true, receivedAmount = 38m });
@@ -122,6 +177,23 @@ public sealed class BiddingAwardsIntegrationTests(SupplierIntegrationFixture fix
             $"{Admin}/requests/{request.Id}", fixture.AdminAccessToken);
         Assert.Equal(award.AwardId, details.Award!.AwardId);
         Assert.Equal(3, details.RequestedItems.Count);
+        var detailsV2 = await Read<AdminBiddingRequestDetailsV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Admin}/v2/requests/{request.Id}", fixture.AdminAccessToken);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), detailsV2.Lifecycle.BiddingRequestId);
+        Assert.All(detailsV2.RequestedItems, item => Assert.Matches("^[1-9][0-9]*$", item.Id));
+        Assert.All(detailsV2.Quotations, quotation => Assert.Matches("^[1-9][0-9]*$", quotation.Id));
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), detailsV2.Award!.BiddingRequestId);
+        Assert.All(detailsV2.Award.Suppliers.SelectMany(supplier => supplier.Items), line =>
+        {
+            Assert.Matches("^[1-9][0-9]*$", line.BiddingRequestItemId);
+            Assert.Matches("^[1-9][0-9]*$", line.SupplierBidId);
+            Assert.Matches("^[1-9][0-9]*$", line.SupplierBidItemId);
+        });
+        var auditV2 = await Read<BiddingTimelineResponseV2>(HttpStatusCode.OK, HttpMethod.Get,
+            $"{Admin}/v2/requests/{request.Id}/audit-history?pageSize=100", fixture.AdminAccessToken);
+        Assert.Equal(request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), auditV2.BiddingRequestId);
+        Assert.All(auditV2.HistoricalEvents.Where(row => row.QuotationId is not null), row =>
+            Assert.Matches("^[1-9][0-9]*$", row.QuotationId!));
         var dateFilter = $"createdFromUtc={Uri.EscapeDataString(request.CreatedAtUtc.ToString("O"))}" +
             $"&createdBeforeUtc={Uri.EscapeDataString(request.CreatedAtUtc.AddTicks(1).ToString("O"))}";
         var dashboard = await Read<AdminBiddingDashboard>(HttpStatusCode.OK, HttpMethod.Get,

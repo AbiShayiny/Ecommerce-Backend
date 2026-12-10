@@ -48,7 +48,7 @@ public sealed partial class ProductReviewsIntegrationTests(SupplierIntegrationFi
         Assert.Equal(5, firstItem.GetProperty("rating").GetInt32());
         Assert.Equal(4, secondItem.GetProperty("rating").GetInt32());
         Assert.Equal(1, thirdItem.GetProperty("rating").GetInt32());
-        Assert.True(firstItem.GetProperty("id").GetInt64() > secondItem.GetProperty("id").GetInt64());
+        Assert.True(long.Parse(firstItem.GetProperty("id").GetString()!) > long.Parse(secondItem.GetProperty("id").GetString()!));
         Assert.Equal(comment, firstItem.GetProperty("comment").GetString());
         Assert.Equal(JsonValueKind.Null, secondItem.GetProperty("comment").ValueKind);
         Assert.Equal(date, firstItem.GetProperty("createdAtUtc").GetDateTimeOffset());

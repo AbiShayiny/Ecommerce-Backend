@@ -298,6 +298,20 @@ public sealed class SupplierProfileServiceTests
                 row.ApplicationUserId == applicationUserId &&
                 row.ApplicationUser.TokenVersion == tokenVersion));
         }
+        public Task<(SupplierEntity? Supplier, bool VersionConflict)> ReplaceCollectionInformationVersionedAsync(
+            Guid applicationUserId, long tokenVersion, byte[] expectedRowVersion, string address, string district,
+            string? instructions, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var supplier = _suppliers.SingleOrDefault(row => row.ApplicationUserId == applicationUserId &&
+                row.ApplicationUser.TokenVersion == tokenVersion && row.ApprovalStatus == SupplierApprovalStatus.Approved);
+            return Task.FromResult((supplier is not null && supplier.RowVersion.SequenceEqual(expectedRowVersion) ? supplier : null,
+                supplier is not null && !supplier.RowVersion.SequenceEqual(expectedRowVersion)));
+        }
+        public Task<SupplierEntity?> GetCollectionInformationAsync(
+            Guid applicationUserId, long tokenVersion, CancellationToken cancellationToken) =>
+            Task.FromResult(_suppliers.SingleOrDefault(row => row.ApplicationUserId == applicationUserId &&
+                row.ApplicationUser.TokenVersion == tokenVersion && row.ApprovalStatus == SupplierApprovalStatus.Approved));
         public Task<int> SaveReviewAsync(SupplierReviewHistory history, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

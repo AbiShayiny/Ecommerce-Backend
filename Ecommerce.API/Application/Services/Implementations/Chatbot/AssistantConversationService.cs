@@ -8,6 +8,27 @@ public sealed class AssistantConversationService(
     IAssistantConversationRepository repository,
     TimeProvider clock) : IAssistantConversationService
 {
+    public async Task<AssistantConversationListResult> ListOwnedAsync(
+        Guid buyerUserId, long tokenVersion, Guid sessionId,
+        AssistantConversationListQuery query, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Page < 1 || query.PageSize is < 1 or > AssistantConversationListQuery.MaximumPageSize ||
+            ((long)query.Page - 1) * query.PageSize > int.MaxValue)
+            return new(AssistantConversationHistoryReadOutcome.InvalidRequest);
+        if (buyerUserId == Guid.Empty || sessionId == Guid.Empty || tokenVersion < 0)
+            return new(AssistantConversationHistoryReadOutcome.Unauthorized);
+
+        var result = await repository.ListOwnedAsync(buyerUserId, tokenVersion, sessionId,
+            query.Page, query.PageSize, cancellationToken);
+        if (result.Outcome != AssistantConversationHistoryReadOutcome.Retrieved || result.Items is null)
+            return new(result.Outcome);
+        var pages = (int)(((long)result.TotalCount + query.PageSize - 1) / query.PageSize);
+        return new(result.Outcome, new AssistantConversationListResponse(
+            result.Items, query.Page, query.PageSize, result.TotalCount, pages));
+    }
+
     public async Task<AssistantConversationCreationResult> CreateAsync(
         Guid buyerUserId,
         long tokenVersion,

@@ -83,6 +83,10 @@ public sealed class AssistantConversationServiceTests
     private sealed class FakeConversationRepository(AssistantConversationHistoryReadResult history)
         : IAssistantConversationRepository
     {
+        public Task<AssistantConversationListReadResult> ListOwnedAsync(
+            Guid buyerUserId, long tokenVersion, Guid sessionId, int page, int pageSize,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public int HistoryReadCount { get; private set; }
 
         public Task<AssistantConversationCreationOutcome> CreateAsync(

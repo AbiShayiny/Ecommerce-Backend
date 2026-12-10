@@ -68,6 +68,51 @@ public sealed class SupplierRepository : ISupplierRepository
         return supplier;
     }
 
+    public async Task<(SupplierEntity? Supplier, bool VersionConflict)> ReplaceCollectionInformationVersionedAsync(
+        Guid applicationUserId, long tokenVersion, byte[] expectedRowVersion, string address, string district,
+        string? instructions, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var user = await _dbContext.Users.FromSqlInterpolated($"""
+            SELECT * FROM [dbo].[AspNetUsers] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {applicationUserId}
+            """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (user is null || !user.IsActive || user.TokenVersion != tokenVersion ||
+            (user.LockoutEnabled && user.LockoutEnd >= DateTimeOffset.UtcNow)) return (null, false);
+        var roles = await (from membership in _dbContext.UserRoles join role in _dbContext.Roles on membership.RoleId equals role.Id
+            where membership.UserId == applicationUserId select role.Name).ToListAsync(cancellationToken);
+        if (roles.Count != 1 || roles[0] != UserRoles.Supplier) return (null, false);
+        var supplier = await _dbContext.Suppliers.FromSqlInterpolated($"""
+            SELECT * FROM [dbo].[Suppliers] WITH (UPDLOCK, HOLDLOCK) WHERE [ApplicationUserId] = {applicationUserId}
+            """).SingleOrDefaultAsync(cancellationToken);
+        if (supplier is null || supplier.ApprovalStatus != SupplierApprovalStatus.Approved) return (null, false);
+        if (expectedRowVersion.Length != 8 || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            supplier.RowVersion, expectedRowVersion)) return (null, true);
+        if (supplier.ReplaceCollectionInformation(address, district, instructions, DateTimeOffset.UtcNow))
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (supplier, false);
+    }
+
+    public async Task<SupplierEntity?> GetCollectionInformationAsync(
+        Guid applicationUserId, long tokenVersion, CancellationToken cancellationToken)
+    {
+        var user = await _dbContext.Users.AsNoTracking().SingleOrDefaultAsync(candidate =>
+            candidate.Id == applicationUserId && candidate.IsActive && candidate.TokenVersion == tokenVersion &&
+            (!candidate.LockoutEnabled || candidate.LockoutEnd == null || candidate.LockoutEnd < DateTimeOffset.UtcNow),
+            cancellationToken);
+        if (user is null) return null;
+
+        var roles = await (from membership in _dbContext.UserRoles.AsNoTracking()
+                           join role in _dbContext.Roles.AsNoTracking() on membership.RoleId equals role.Id
+                           where membership.UserId == applicationUserId
+                           select role.Name).ToListAsync(cancellationToken);
+        if (roles.Count != 1 || roles[0] != UserRoles.Supplier) return null;
+
+        return await _dbContext.Suppliers.AsNoTracking().SingleOrDefaultAsync(supplier =>
+            supplier.ApplicationUserId == applicationUserId &&
+            supplier.ApprovalStatus == SupplierApprovalStatus.Approved, cancellationToken);
+    }
+
     public async Task<(int TotalCount, IReadOnlyList<AdminSupplierListItemResponse> Items)> GetAdminPageAsync(
         AdminSupplierListQuery query,
         CancellationToken cancellationToken)

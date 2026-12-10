@@ -7,7 +7,7 @@ namespace Ecommerce_Backend.Application.Services.Interfaces.Review;
 public interface IReviewUpdateService
 {
     Task<ReviewUpdateResult> UpdateAsync(long reviewId, UpdateReviewRequest request,
-        AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken);
+        AuthenticatedJwtAccount account, Guid sessionId, CancellationToken cancellationToken, long? expectedVersionTicks = null);
 }
 
-public sealed record ReviewUpdateResult(ReviewUpdateOutcome Outcome, ProductReviewResponse? Review = null);
+public sealed record ReviewUpdateResult(ReviewUpdateOutcome Outcome, ProductReviewResponse? Review = null, long? VersionTicks = null);

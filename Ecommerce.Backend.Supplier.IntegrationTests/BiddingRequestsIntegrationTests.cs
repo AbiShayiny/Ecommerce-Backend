@@ -28,6 +28,65 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
     private const string Settings = "/api/admin/bidding/settings";
 
     [Fact]
+    public async Task VersionTwoListingUsesStringIdsAndKeepsBuyerIsolation()
+    {
+        var buyer=await NewBuyer(); var other=await NewBuyer();
+        var draft=await Create(buyer,Draft());
+        var mine=await Read<BiddingRequestPageV2>(HttpStatusCode.OK,HttpMethod.Get,Route+"/v2",buyer);
+        Assert.Contains(mine.Items,item=>item.Id==draft.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var detail=await Read<BiddingRequestDetailV2>(HttpStatusCode.OK,HttpMethod.Get,Route+"/v2/"+draft.Id,buyer);
+        Assert.Equal(draft.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),detail.Id);
+        Assert.All(detail.Items,item=>Assert.True(long.TryParse(item.Id,out _)));
+        await Expect(HttpStatusCode.NotFound,HttpMethod.Get,Route+"/v2/"+draft.Id,other);
+        var lifecycle=await Read<AdminBiddingLifecycleV2>(HttpStatusCode.OK,HttpMethod.Get,Route+"/v2/"+draft.Id+"/lifecycle",buyer);
+        Assert.Equal(detail.Id,lifecycle.BiddingRequestId);
+        var timeline=await Read<BiddingTimelineResponseV2>(HttpStatusCode.OK,HttpMethod.Get,Route+"/v2/"+draft.Id+"/timeline?page=1&pageSize=1",buyer);
+        Assert.Equal(detail.Id,timeline.BiddingRequestId);
+        Assert.Equal(1,timeline.Page);
+        await Expect(HttpStatusCode.NotFound,HttpMethod.Get,Route+"/v2/"+draft.Id+"/lifecycle",other);
+        await Expect(HttpStatusCode.NotFound,HttpMethod.Get,Route+"/v2/"+draft.Id+"/timeline",other);
+        await Expect(HttpStatusCode.Unauthorized,HttpMethod.Get,Route+"/v2/"+draft.Id+"/timeline",null);
+        var theirs=await Read<BiddingRequestPageV2>(HttpStatusCode.OK,HttpMethod.Get,Route+"/v2",other);
+        Assert.DoesNotContain(theirs.Items,item=>item.Id==draft.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await Expect(HttpStatusCode.Unauthorized,HttpMethod.Get,Route+"/v2",null);
+    }
+
+    [Fact]
+    public async Task VersionTwoDraftMutationsPreserveInt64IdsAsDecimalStrings()
+    {
+        var buyer = await NewBuyer();
+        var input = DraftV2();
+        var created = await Read<BiddingRequestDetailV2>(HttpStatusCode.Created, HttpMethod.Post, Route + "/v2", buyer, input);
+        Assert.True(long.TryParse(created.Id, out var requestId));
+        Assert.Equal(requestId.ToString(System.Globalization.CultureInfo.InvariantCulture), created.Id);
+        var edit = input with
+        {
+            Title = "Updated synthetic request",
+            RowVersion = created.RowVersion,
+            Items = created.Items.Select(item => new BiddingRequestItemInputV2
+            {
+                Id = item.Id, CategoryId = item.CategoryId, ReferenceProductId = item.ReferenceProductId,
+                ProductName = item.ProductName, Quantity = item.Quantity + 1,
+                Specifications = item.Specifications, TargetBudget = item.TargetBudget
+            }).ToArray()
+        };
+        var updated = await Read<BiddingRequestDetailV2>(HttpStatusCode.OK, HttpMethod.Put,
+            $"{Route}/v2/{created.Id}", buyer, edit);
+        Assert.Equal(created.Id, updated.Id);
+        Assert.Equal(created.Items[0].Id, updated.Items[0].Id);
+        Assert.Equal("Updated synthetic request", updated.Title);
+
+        var tooLarge = edit with
+        {
+            Items = [edit.Items[0] with { Id = "9223372036854775808" }]
+        };
+        await Expect(HttpStatusCode.BadRequest, HttpMethod.Put, $"{Route}/v2/{created.Id}", buyer, tooLarge);
+
+        var deletePath = $"{Route}/v2/{created.Id}?rowVersion={Uri.EscapeDataString(Convert.ToBase64String(updated.RowVersion))}";
+        await Expect(HttpStatusCode.NoContent, HttpMethod.Delete, deletePath, buyer);
+    }
+
+    [Fact]
     public async Task MigrationRollsBackAndReappliesWithSettingsPreserved()
     {
         await using var scope = fixture.Services.CreateAsyncScope();
@@ -599,6 +658,16 @@ public sealed class BiddingRequestsIntegrationTests(SupplierIntegrationFixture f
         {
             ProductName = "Keyboard", CategoryId = fixture.RegistrationCategoryId, Quantity = 2,
             Specifications = "USB, full size", TargetBudget = 500
+        }]
+    };
+
+    private SaveBiddingDraftV2 DraftV2() => new()
+    {
+        Title = "Synthetic v2 request", DeliveryLocation = "Synthetic location", TargetBudget = 100m,
+        Items = [new BiddingRequestItemInputV2
+        {
+            CategoryId = fixture.RegistrationCategoryId, ProductName = "Synthetic keyboard", Quantity = 2,
+            Specifications = "Synthetic specifications", TargetBudget = 50m
         }]
     };
 

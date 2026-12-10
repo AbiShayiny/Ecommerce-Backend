@@ -29,6 +29,10 @@ public sealed partial class SupplierBidsIntegrationTests
         var cancelled = await Publish(buyer, await NewRequest(buyer));
         await Cancel(buyer, cancelled, HttpStatusCode.OK);
         var path = SplitBasketPath(open.Id);
+        var pathV2 = $"{Buyer}/v2/{open.Id}/split-basket-recommendation";
+        await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, pathV2, null);
+        await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, pathV2, supplier.Token);
+        await Expect(HttpStatusCode.NotFound, HttpMethod.Get, pathV2, foreignBuyer);
 
         await Expect(HttpStatusCode.Unauthorized, HttpMethod.Get, path, null);
         await Expect(HttpStatusCode.Forbidden, HttpMethod.Get, path, supplier.Token);
@@ -47,6 +51,9 @@ public sealed partial class SupplierBidsIntegrationTests
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         await CloseForAwardEligibility(db, open.Id);
         var empty = await Read<BiddingSplitBasketResponse>(HttpStatusCode.OK, HttpMethod.Get, path, buyer);
+        var emptyV2 = await Read<BiddingSplitBasketV2>(HttpStatusCode.OK, HttpMethod.Get, pathV2, buyer);
+        Assert.Equal(open.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), emptyV2.BiddingRequestId);
+        Assert.Equal(open.Items.Select(item => item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)), emptyV2.MissingEligibleRequestItemIds);
         Assert.Equal(BiddingRequestStatus.Closed, empty.EffectiveStatus);
         Assert.Equal(new BiddingRankingFactors(60m, 25m, 15m), empty.EffectiveWeights);
         Assert.Equal(0, empty.EligibleCandidateCount);

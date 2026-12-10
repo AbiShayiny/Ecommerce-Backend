@@ -193,7 +193,7 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                         .Skip(skip)
                         .Take(take)
                         .Select(review => new ProductReviewResponse(
-                            review.Id, review.Rating, review.Comment, review.CreatedAtUtc, "Anonymous"))
+                            review.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), review.Rating, review.Comment, review.CreatedAtUtc, "Anonymous"))
                         .ToList()
                 })
                 .AsSingleQuery()

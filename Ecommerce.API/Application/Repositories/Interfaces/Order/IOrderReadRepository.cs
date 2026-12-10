@@ -16,6 +16,9 @@ public interface IOrderReadRepository
     Task<(IReadOnlyList<SupplierOrderSummary> Items, int TotalCount)> ListSupplierOwnedAsync(
         int supplierId, BuyerOrderHistoryQuery query, CancellationToken cancellationToken);
 
+    Task<SupplierOrderDetailsResponse?> FindSupplierOwnedAsync(
+        Guid orderId, int supplierId, CancellationToken cancellationToken);
+
     Task<PickupOrderDetails?> FindOwnedPickupAsync(Guid orderId, Guid buyerUserId, CancellationToken cancellationToken);
 }
 

@@ -21,6 +21,60 @@ public sealed class AssistantConversationsController(
 {
     public const string CreateRateLimitPolicy = "assistant-conversation-create";
 
+    [HttpGet("/api/assistant/conversations")]
+    [ProducesResponseType<AssistantConversationListResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> List([FromQuery] AssistantConversationListQuery query, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        foreach (var name in Request.Query.Keys)
+        {
+            if (!string.Equals(name, "page", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(name, "pageSize", StringComparison.OrdinalIgnoreCase))
+                ModelState.AddModelError(name, "This query parameter is not supported.");
+            else if (Request.Query[name].Count != 1 || string.IsNullOrWhiteSpace(Request.Query[name][0]) ||
+                Request.Query[name][0]!.Contains(','))
+                ModelState.AddModelError(name, "Supply exactly one non-empty integer value.");
+        }
+        if (query.Page < 1 || query.PageSize is < 1 or > AssistantConversationListQuery.MaximumPageSize ||
+            ((long)query.Page - 1) * query.PageSize > int.MaxValue)
+            ModelState.AddModelError("pagination", "Provide valid pagination values.");
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+
+        var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
+        if (account is null || !Guid.TryParseExact(
+            User.FindFirst(JwtOptions.SessionClaimType)?.Value, "D", out var sessionId) || sessionId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await conversations.ListOwnedAsync(account.UserId, account.TokenVersion, sessionId, query, cancellationToken);
+            return result.Outcome switch
+            {
+                AssistantConversationHistoryReadOutcome.Retrieved when result.Conversations is not null => Ok(result.Conversations),
+                AssistantConversationHistoryReadOutcome.InvalidRequest => ValidationProblem("Provide valid pagination values."),
+                AssistantConversationHistoryReadOutcome.Unauthorized => Unauthorized(),
+                AssistantConversationHistoryReadOutcome.Forbidden => Forbid(),
+                _ => throw new InvalidOperationException("Unexpected conversation-list result.")
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (IsRecognizedDatabaseUnavailable(exception))
+        {
+            logger.LogWarning("Assistant conversation listing is temporarily unavailable. Request ID {RequestId}.", HttpContext.TraceIdentifier);
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Conversations are temporarily unavailable.");
+        }
+        catch (Exception)
+        {
+            logger.LogError("Assistant conversation listing failed. Request ID {RequestId}.", HttpContext.TraceIdentifier);
+            return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Unable to retrieve conversations.");
+        }
+    }
+
     [HttpPost("/api/assistant/conversations")]
     [Consumes("application/json")]
     [EnableRateLimiting(CreateRateLimitPolicy)]

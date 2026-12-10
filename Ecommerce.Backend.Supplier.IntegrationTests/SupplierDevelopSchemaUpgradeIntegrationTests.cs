@@ -16,6 +16,7 @@ public sealed class SupplierDevelopSchemaUpgradeIntegrationTests(SupplierIntegra
     {
         await using var ownedDatabase = await OwnedUpgradeDatabase.CreateAsync(
             fixture.GetTestConnectionString(), fixture.DatabaseName);
+        Console.WriteLine($"Synthetic migration upgrade database: {ownedDatabase.DatabaseName}; ownership verified by upgrade fixture.");
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseSqlServer(ownedDatabase.ConnectionString)
             .Options;
@@ -48,6 +49,22 @@ public sealed class SupplierDevelopSchemaUpgradeIntegrationTests(SupplierIntegra
         await using var connection = new SqlConnection(ownedDatabase.ConnectionString);
         await connection.OpenAsync();
         Assert.Equal(ownedDatabase.DatabaseName, Convert.ToString(await new SqlCommand("SELECT DB_NAME()", connection).ExecuteScalarAsync()));
+        Assert.Contains("20261209181132_AddReviewOperationReceipts", migrations);
+        Assert.Equal(1, await ScalarIntAsync(connection, "SELECT COUNT(*) FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.ReviewOperationReceipts') AND is_primary_key=1;"));
+        Assert.Equal(0, await ScalarIntAsync(connection, "SELECT COUNT(*) FROM sys.foreign_keys WHERE parent_object_id=OBJECT_ID(N'dbo.ReviewOperationReceipts');"));
+        var receiptId = Guid.NewGuid();
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = "INSERT dbo.ReviewOperationReceipts (OperationId,BuyerUserId,RequestHash,Action,OrderId,ProductId,ReviewId,VersionTicks,CompletedAtUtc) VALUES (@Id,@Buyer,@Hash,'delete',@OrderId,1,9223372036854775807,NULL,SYSDATETIMEOFFSET())";
+            insert.Parameters.AddWithValue("@Id", receiptId);
+            insert.Parameters.AddWithValue("@Buyer", Guid.NewGuid());
+            insert.Parameters.AddWithValue("@Hash", new byte[32]);
+            insert.Parameters.AddWithValue("@OrderId", Guid.NewGuid());
+            Assert.Equal(1, await insert.ExecuteNonQueryAsync());
+            var duplicate = await Assert.ThrowsAsync<SqlException>(() => insert.ExecuteNonQueryAsync());
+            Assert.Contains(duplicate.Number, new[] { 2601, 2627 });
+        }
+        Assert.Equal(1, await ScalarIntAsync(connection, "SELECT COUNT(*) FROM dbo.ReviewOperationReceipts WHERE OperationId=@Id AND Action='delete';", ("@Id", receiptId)));
         Assert.Equal(1, await ScalarIntAsync(connection,
             "SELECT COUNT(*) FROM dbo.Suppliers WHERE Id=25 AND ApplicationUserId=@UserId AND BusinessName=@BusinessName AND Address=N'Synthetic shared address' AND BusinessRegistrationNumber=@RegistrationNumber AND ApprovalStatus=3 AND RejectionReason=@Reason;",
             ("@UserId", legacyUserId), ("@BusinessName", businessName), ("@RegistrationNumber", registrationNumber), ("@Reason", rejectionReason)));
@@ -79,9 +96,15 @@ public sealed class SupplierDevelopSchemaUpgradeIntegrationTests(SupplierIntegra
         Assert.Equal(0, await ScalarIntAsync(connection, "SELECT COUNT(*) FROM dbo.SupplierApprovalAudits;"));
         Assert.Equal(0, await ScalarIntAsync(connection,
             "SELECT COUNT(*) FROM dbo.SupplierIdentityDocument WHERE SupplierId=25 AND ScanStatus=2;"));
+        await db.Database.MigrateAsync("20261209044025_CompleteReverseBidding");
+        Assert.Equal(1, await ScalarIntAsync(connection, "SELECT CASE WHEN OBJECT_ID(N'dbo.ReviewOperationReceipts') IS NULL THEN 1 ELSE 0 END;"));
+        Assert.Equal(1, await ScalarIntAsync(connection, "SELECT COUNT(*) FROM SupplierLegacy.Category WHERE Id=102 AND Name=N'Synthetic Legacy Selectable';"));
+        await db.Database.MigrateAsync();
+        Assert.Equal(0, await ScalarIntAsync(connection, "SELECT COUNT(*) FROM dbo.ReviewOperationReceipts;"));
         var ownedDatabaseName = ownedDatabase.DatabaseName;
         await ownedDatabase.DisposeAsync();
         Assert.True(await OwnedUpgradeDatabase.IsAbsentAsync(ownedDatabaseName));
+        Console.WriteLine($"Synthetic migration upgrade database cleanup verified: {ownedDatabaseName}.");
     }
 
     private static async Task SeedPreReconciliationDataAsync(

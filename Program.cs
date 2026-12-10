@@ -341,20 +341,22 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IdentityAdminSeeder>();
             }
 
-            // JwtAccountStateEvents is registered by AddJwtAuthentication in every
-            // host mode, so its session dependency must also be available during
-            // provisioning-mode service validation.
+            // Provisioning hosts also validate and resolve the session dependencies.
             builder.Services.AddScoped<AuthSessionService>();
             builder.Services.AddScoped<IAuthSessionService>(provider =>
                 provider.GetRequiredService<AuthSessionService>());
+            builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
+            builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
 
             if (!seedRoles)
             {
                 identity.AddSignInManager();
-                builder.Services.AddScoped<IJwtAccountStateReader, JwtAccountStateReader>();
-                builder.Services.AddScoped<IJwtAccountStateStore, EfJwtAccountStateStore>();
                 AddJwtAuthentication(builder.Services, builder.Configuration);
                 builder.Services.AddAuthorization();
+            }
+            else
+            {
+                builder.Services.AddScoped<JwtAccountStateEvents>();
             }
 
             // Add services to the container.
@@ -373,7 +375,7 @@ namespace Ecommerce_Backend
 
                     policy.WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
                         .WithHeaders("Authorization", "Content-Type", "X-CSRF-Protection",
-                            "If-Match", "Idempotency-Key")
+                            "If-Match", "Idempotency-Key", "Review-Operation-Id")
                         .WithExposedHeaders("ETag")
                         .AllowCredentials();
                 });
@@ -602,6 +604,8 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IValidator<SupplierApprovalRequest>, SupplierApprovalRequestValidator>();
                 builder.Services.AddScoped<IValidator<AdminProductImageModerationRequest>, AdminProductImageModerationRequestValidator>();
                 builder.Services.AddScoped<AdminProductModerationService>();
+                builder.Services.AddScoped<AdminProductModerationDiscoveryService>();
+                builder.Services.AddScoped<AdminProductImageDiscoveryService>();
                 builder.Services.AddScoped<IValidator<ProductModerationRequest>, ProductModerationRequestValidator>();
                 builder.Services.AddHostedService<GoogleChallengeCleanupService>();
                 builder.Services.AddHostedService<AuthSessionCleanupService>();

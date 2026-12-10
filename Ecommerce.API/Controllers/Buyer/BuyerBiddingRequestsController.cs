@@ -24,10 +24,34 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
                 : Failure(result);
         }, cancellationToken);
 
+    [HttpPost("v2")]
+    public Task<ActionResult<BiddingRequestDetailV2>> CreateV2(SaveBiddingDraftV2 draft, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingRequestDetailV2>(async buyerId =>
+        {
+            var result = await requests.CreateAsync(buyerId, draft.ToLegacy(), cancellationToken);
+            return result.Request is { } created
+                ? CreatedAtAction(nameof(GetV2), new { id = created.Id }, BiddingRequestDetailV2.From(created))
+                : Failure(result);
+        }, cancellationToken);
+
     [HttpGet]
     public Task<ActionResult<BiddingRequestPage>> List([FromQuery] BiddingRequestQuery query, CancellationToken cancellationToken) =>
         WithBuyer<BiddingRequestPage>(async buyerId => Ok(await requests.ListAsync(buyerId, query, cancellationToken)),
             cancellationToken);
+
+    [HttpGet("v2")]
+    public Task<ActionResult<BiddingRequestPageV2>> ListV2([FromQuery] BiddingRequestQuery query, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingRequestPageV2>(async buyerId => Ok(BiddingRequestPageV2.From(
+            await requests.ListAsync(buyerId, query, cancellationToken))), cancellationToken);
+
+    [HttpGet("v2/{id:long}")]
+    public Task<ActionResult<BiddingRequestDetailV2>> GetV2(long id, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingRequestDetailV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var request = await requests.GetAsync(buyerId, id, cancellationToken);
+            return request is null ? NotFound() : Ok(BiddingRequestDetailV2.From(request));
+        }, cancellationToken);
 
     [HttpGet("{id:long}")]
     public Task<ActionResult<BiddingRequestResponse>> Get(long id, CancellationToken cancellationToken) =>
@@ -38,6 +62,25 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
 
             var request = await requests.GetAsync(buyerId, id, cancellationToken);
             return request is null ? NotFound() : Ok(request);
+        }, cancellationToken);
+
+    [HttpGet("v2/{id:long}/timeline")]
+    public Task<ActionResult<BiddingTimelineResponseV2>> TimelineV2(long id, [FromQuery] BiddingTimelineQuery query,
+        CancellationToken cancellationToken) =>
+        WithBuyer<BiddingTimelineResponseV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var timeline = await requests.GetTimelineAsync(buyerId, id, query, cancellationToken);
+            return timeline is null ? NotFound() : Ok(BiddingTimelineResponseV2.From(timeline));
+        }, cancellationToken);
+
+    [HttpGet("v2/{id:long}/lifecycle")]
+    public Task<ActionResult<AdminBiddingLifecycleV2>> LifecycleV2(long id, CancellationToken cancellationToken) =>
+        WithBuyer<AdminBiddingLifecycleV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var lifecycle = await requests.GetLifecycleAsync(buyerId, id, cancellationToken);
+            return lifecycle is null ? NotFound() : Ok(AdminBiddingLifecycleV2.From(lifecycle));
         }, cancellationToken);
 
     [HttpGet("{id:long}/timeline")]
@@ -97,6 +140,38 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
             };
         }, cancellationToken);
 
+    [HttpGet("v2/{id:long}/comparison")]
+    [ProducesResponseType<BiddingComparisonResponseV2>(StatusCodes.Status200OK)]
+    public Task<ActionResult<BiddingComparisonResponseV2>> CompareV2(long id, [FromQuery] BiddingComparisonQuery query,
+        CancellationToken cancellationToken) =>
+        WithBuyer<BiddingComparisonResponseV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var result = await requests.CompareAsync(buyerId, id, query, cancellationToken);
+            return result.Outcome switch
+            {
+                BiddingRequestOutcome.Success => Ok(BiddingComparisonResponseV2.From(result.Comparison!)),
+                BiddingRequestOutcome.Missing => NotFound(),
+                _ => Problem(statusCode: StatusCodes.Status409Conflict, title: "Comparison is available for open and closed requests.")
+            };
+        }, cancellationToken);
+
+    [HttpGet("v2/{id:long}/ranking")]
+    [ProducesResponseType<BiddingRankingResponseV2>(StatusCodes.Status200OK)]
+    public Task<ActionResult<BiddingRankingResponseV2>> RankV2(long id, [FromQuery] BiddingRankingQuery query,
+        CancellationToken cancellationToken) =>
+        WithBuyer<BiddingRankingResponseV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var result = await requests.RankAsync(buyerId, id, query, cancellationToken);
+            return result.Outcome switch
+            {
+                BiddingRequestOutcome.Success => Ok(BiddingRankingResponseV2.From(result.Ranking!)),
+                BiddingRequestOutcome.Missing => NotFound(),
+                _ => Problem(statusCode: StatusCodes.Status409Conflict, title: "Ranking is available for open and closed requests.")
+            };
+        }, cancellationToken);
+
     [HttpGet("{id:long}/ranking")]
     [ProducesResponseType<BiddingRankingResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -121,6 +196,21 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
             };
         }, cancellationToken);
 
+    [HttpGet("v2/{id:long}/award-eligible-bids")]
+    public Task<ActionResult<BiddingAwardEligibilityV2>> AwardEligibleBidsV2(long id,
+        [FromQuery] BiddingAwardEligibilityQuery query, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingAwardEligibilityV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var result = await requests.GetAwardEligibilityAsync(buyerId, id, query, cancellationToken);
+            return result.Outcome switch
+            {
+                BiddingRequestOutcome.Success => Ok(BiddingAwardEligibilityV2.From(result.Eligibility!)),
+                BiddingRequestOutcome.Missing => NotFound(),
+                _ => Problem(statusCode: StatusCodes.Status409Conflict, title: "Award eligibility is available only after bidding closes and before the award deadline.")
+            };
+        }, cancellationToken);
+
     [HttpGet("{id}/award-eligible-bids")]
     [ProducesResponseType<BiddingAwardEligibilityResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -142,6 +232,21 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
                 BiddingRequestOutcome.Missing => NotFound(),
                 _ => Problem(statusCode: StatusCodes.Status409Conflict,
                     title: "Award eligibility is available only after bidding closes and before the award deadline.")
+            };
+        }, cancellationToken);
+
+    [HttpGet("v2/{id:long}/split-basket-recommendation")]
+    public Task<ActionResult<BiddingSplitBasketV2>> SplitBasketRecommendationV2(long id,
+        [FromQuery] BiddingRankingPreferences preferences, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingSplitBasketV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var result = await requests.GetSplitBasketRecommendationAsync(buyerId, id, preferences, cancellationToken);
+            return result.Outcome switch
+            {
+                BiddingRequestOutcome.Success => Ok(BiddingSplitBasketV2.From(result.Recommendation!)),
+                BiddingRequestOutcome.Missing => NotFound(),
+                _ => Problem(statusCode: StatusCodes.Status409Conflict, title: "The request changed or is outside its award selection window.")
             };
         }, cancellationToken);
 
@@ -203,6 +308,28 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
             return award is null ? NotFound() : Ok(award);
         }, cancellationToken);
 
+    [HttpGet("v2/{id:long}/award")]
+    [ProducesResponseType<BiddingAwardResponseV2>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<BiddingAwardResponseV2>> GetAwardV2(long id, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingAwardResponseV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var award = await requests.GetAwardAsync(buyerId, id, cancellationToken);
+            return award is null ? NotFound() : Ok(BiddingAwardResponseV2.From(award));
+        }, cancellationToken);
+
+    [HttpGet("v2/{id:long}/orders")]
+    [ProducesResponseType<BiddingGeneratedOrdersV2>(StatusCodes.Status200OK)]
+    public Task<ActionResult<BiddingGeneratedOrdersV2>> GetGeneratedOrdersV2(long id, CancellationToken cancellationToken) =>
+        WithBuyer<BiddingGeneratedOrdersV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var orders = await requests.GetAwardOrdersAsync(buyerId, HttpContext.Features.Get<AuthenticatedJwtAccount>()!.UserId,
+                id, cancellationToken);
+            return orders is null ? NotFound() : Ok(BiddingGeneratedOrdersV2.From(orders));
+        }, cancellationToken);
+
     [HttpGet("{id}/orders")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -222,6 +349,10 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
     public Task<ActionResult<BiddingRequestResponse>> Edit(long id, SaveBiddingDraft draft, CancellationToken cancellationToken) =>
         Change(id, draft.RowVersion, buyerId => requests.EditAsync(buyerId, id, draft, cancellationToken), cancellationToken);
 
+    [HttpPut("v2/{id:long}")]
+    public Task<ActionResult<BiddingRequestDetailV2>> EditV2(long id, SaveBiddingDraftV2 draft, CancellationToken cancellationToken) =>
+        ChangeV2(id, draft.RowVersion, buyerId => requests.EditAsync(buyerId, id, draft.ToLegacy(), cancellationToken), cancellationToken);
+
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> Delete(long id, [FromQuery] string? rowVersion, CancellationToken cancellationToken)
     {
@@ -234,10 +365,25 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
         return result.Result!;
     }
 
+    [HttpDelete("v2/{id:long}")]
+    public async Task<IActionResult> DeleteV2(long id, [FromQuery] string? rowVersion, CancellationToken cancellationToken)
+    {
+        var version = new byte[8];
+        if (rowVersion is null || !Convert.TryFromBase64String(rowVersion, version, out var count) || count != version.Length)
+            return Invalid(nameof(rowVersion), "Supply the current base64 row version.");
+        var result = await ChangeV2(id, version, buyerId => requests.DeleteAsync(buyerId, id, version, cancellationToken), cancellationToken,
+            noContent: true);
+        return result.Result!;
+    }
+
     [HttpPost("{id:long}/publish")]
     public Task<ActionResult<BiddingRequestResponse>> Publish(long id, PublishBiddingDraft input, CancellationToken cancellationToken) =>
         Change(id, input.RowVersion, buyerId => requests.PublishAsync(buyerId, id, input.RowVersion!, cancellationToken),
             cancellationToken);
+
+    [HttpPost("v2/{id:long}/publish")]
+    public Task<ActionResult<BiddingRequestDetailV2>> PublishV2(long id, PublishBiddingDraft input, CancellationToken cancellationToken) =>
+        ChangeV2(id, input.RowVersion, buyerId => requests.PublishAsync(buyerId, id, input.RowVersion!, cancellationToken), cancellationToken);
 
     [HttpPost("{id:long}/extend")]
     [ProducesResponseType<BiddingExtensionResponse>(StatusCodes.Status200OK)]
@@ -258,10 +404,25 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
                 : Failure(new(result.Outcome, Error: result.Error));
         }, cancellationToken);
 
+    [HttpPost("v2/{id:long}/extend")]
+    public Task<ActionResult<BiddingExtensionResponseV2>> ExtendV2(long id, ExtendBiddingRequest input,
+        CancellationToken cancellationToken) =>
+        WithBuyer<BiddingExtensionResponseV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            var result = await requests.ExtendAsync(buyerId, id, input, cancellationToken);
+            return result.Extension is { } extension ? Ok(BiddingExtensionResponseV2.From(extension))
+                : Failure(new(result.Outcome, Error: result.Error));
+        }, cancellationToken);
+
     [HttpPost("{id:long}/cancel")]
     public Task<ActionResult<BiddingRequestResponse>> Cancel(long id, CancelBiddingRequest input, CancellationToken cancellationToken) =>
         Change(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.RowVersion!, input.Reason, cancellationToken),
             cancellationToken);
+
+    [HttpPost("v2/{id:long}/cancel")]
+    public Task<ActionResult<BiddingRequestDetailV2>> CancelV2(long id, CancelBiddingRequest input, CancellationToken cancellationToken) =>
+        ChangeV2(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.RowVersion!, input.Reason, cancellationToken), cancellationToken);
 
     private Task<ActionResult<BiddingRequestResponse>> Change(long id, byte[]? rowVersion,
         Func<int, Task<BiddingRequestResult>> operation, CancellationToken cancellationToken, bool noContent = false) =>
@@ -277,6 +438,17 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
                 return Failure(result);
 
             return noContent ? NoContent() : Ok(result.Request);
+        }, cancellationToken);
+
+    private Task<ActionResult<BiddingRequestDetailV2>> ChangeV2(long id, byte[]? rowVersion,
+        Func<int, Task<BiddingRequestResult>> operation, CancellationToken cancellationToken, bool noContent = false) =>
+        WithBuyer<BiddingRequestDetailV2>(async buyerId =>
+        {
+            if (id <= 0) return Invalid(nameof(id), "The request ID must be positive.");
+            if (rowVersion is not { Length: 8 }) return Invalid(nameof(rowVersion), "Supply the current base64 row version.");
+            var result = await operation(buyerId);
+            if (result.Outcome != BiddingRequestOutcome.Success) return Failure(result);
+            return noContent ? NoContent() : Ok(BiddingRequestDetailV2.From(result.Request!));
         }, cancellationToken);
 
     private async Task<ActionResult<T>> WithBuyer<T>(Func<int, Task<ActionResult<T>>> operation,
