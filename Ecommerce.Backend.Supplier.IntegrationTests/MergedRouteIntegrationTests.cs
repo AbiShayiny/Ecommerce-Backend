@@ -128,7 +128,8 @@ public sealed class MergedRouteIntegrationTests
 
         Assert.NotEmpty(routes);
         Assert.Empty(duplicates);
-        Assert.Equal(145, routes.Length);
+        Assert.Equal(146, routes.Length);
+        Assert.Contains(routes, route => route.Method == "GET" && route.Pattern.TrimStart('/') == "api/bidding/operations/{operationId:guid}");
         var inventory = routes.Select(route => new { method = route.Method.ToUpperInvariant(), route = "/" + route.Pattern.TrimStart('/') })
             .OrderBy(route => route.route, StringComparer.Ordinal).ThenBy(route => route.method, StringComparer.Ordinal).ToArray();
         File.WriteAllText(Path.Combine(Path.GetTempPath(), "BIDLIFY-stage4-api-route-inventory.json"),

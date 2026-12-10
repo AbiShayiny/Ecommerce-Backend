@@ -91,12 +91,14 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
             input with { Terms = "Changed payload" });
         Assert.Equal(requestId, created.BiddingRequestId);
         Assert.Equal(requirementId, Assert.Single(created.Items).BiddingRequestItemId);
+        await BiddingReceiptAssertions.Verify(fixture, input.OperationId, request.Id, "offer-submit", supplier.Token);
         var bidId = created.Id;
         var revisePath = $"{Bids}/v2/{bidId}";
         var revise = input with { OperationId = Guid.NewGuid(), RowVersion = created.RowVersion, RevisionReason = "Synthetic revision",
             Items = [input.Items[0] with { UnitPrice = 22.25m }] };
         await Expect(HttpStatusCode.NotFound, HttpMethod.Put, revisePath, other.Token, revise);
         var revised = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Put, revisePath, supplier.Token, revise);
+        await BiddingReceiptAssertions.Verify(fixture, revise.OperationId, request.Id, "offer-revise", supplier.Token);
         Assert.Equal(bidId, revised.Id);
         Assert.Equal(requestId, revised.BiddingRequestId);
         Assert.Equal(44.50m, revised.TotalAmount);
@@ -107,6 +109,7 @@ public sealed partial class SupplierBidsIntegrationTests(SupplierIntegrationFixt
         var withdraw = new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = revised.RowVersion, Reason = "Synthetic withdrawal" };
         await Expect(HttpStatusCode.NotFound, HttpMethod.Post, withdrawPath, other.Token, withdraw);
         var withdrawn = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Post, withdrawPath, supplier.Token, withdraw);
+        await BiddingReceiptAssertions.Verify(fixture, withdraw.OperationId, request.Id, "offer-withdraw", supplier.Token);
         Assert.Equal(bidId, withdrawn.Id);
         Assert.Equal("Withdrawn", withdrawn.Status.ToString());
         var recoveredWithdrawal = await Read<SupplierBidResponseV2>(HttpStatusCode.OK, HttpMethod.Post, withdrawPath, supplier.Token, withdraw);

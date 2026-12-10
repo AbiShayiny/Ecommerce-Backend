@@ -375,7 +375,7 @@ namespace Ecommerce_Backend
 
                     policy.WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
                         .WithHeaders("Authorization", "Content-Type", "X-CSRF-Protection",
-                            "If-Match", "Idempotency-Key", "Review-Operation-Id")
+                            "If-Match", "Idempotency-Key", "Review-Operation-Id", "Bidding-Intent-Hash")
                         .WithExposedHeaders("ETag")
                         .AllowCredentials();
                 });
