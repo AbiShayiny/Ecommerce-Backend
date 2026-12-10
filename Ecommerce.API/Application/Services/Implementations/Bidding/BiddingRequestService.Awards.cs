@@ -7,6 +7,8 @@ using Ecommerce_Backend.Domain.Entities.Bidding;
 using Ecommerce_Backend.Domain.Entities.Order;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text.Json;
 using OrderEntity = Ecommerce_Backend.Domain.Entities.Order.Order;
 
 namespace Ecommerce_Backend.Application.Services.Implementations.Bidding;
@@ -25,6 +27,23 @@ public sealed partial class BiddingRequestService
         try
         {
             await using var transaction = await repository.BeginWriteAsync(cancellationToken);
+            if (input.OperationId == Guid.Empty)
+                return new(BiddingRequestOutcome.Invalid, Error: "Supply a non-empty operation identifier.");
+            var requestHash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input));
+            var receipt = await db.BiddingOperationReceipts.FromSqlInterpolated($"""
+                SELECT * FROM dbo.BiddingOperationReceipts WITH (UPDLOCK, HOLDLOCK)
+                WHERE OperationId = {input.OperationId}
+                """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            if (receipt is not null)
+            {
+                if (receipt.BuyerUserId != account.UserId || receipt.BiddingRequestId != id ||
+                    !CryptographicOperations.FixedTimeEquals(receipt.RequestHash, requestHash))
+                    return AwardConflict("The operation identifier was already used for another request.");
+                var prior = await db.BiddingAwards.AsNoTracking().Where(row => row.Id == receipt.AwardId)
+                    .Include(row => row.Items).Include(row => row.Orders).AsSplitQuery().SingleOrDefaultAsync(cancellationToken);
+                return prior is null ? AwardConflict("The saved award receipt could not be verified.") :
+                    new(BiddingRequestOutcome.Success, ToAwardResponse(prior));
+            }
             var (window, outcome) = await FindAwardWindowAsync(buyerId, id, cancellationToken);
             if (window is null)
                 return outcome == BiddingRequestOutcome.Missing ? new(outcome) : AwardConflict("The award window is unavailable.");
@@ -142,6 +161,11 @@ public sealed partial class BiddingRequestService
             }
             db.BiddingAwards.Add(award);
             request.Award(now);
+            db.BiddingOperationReceipts.Add(new()
+            {
+                OperationId = input.OperationId, BuyerUserId = account.UserId, BiddingRequestId = id,
+                RequestHash = requestHash, AwardId = award.Id, CompletedAtUtc = now
+            });
             await repository.SaveAsync(cancellationToken);
             await notifications.AwardEventsAsync(award, cancellationToken);
             if (clock.GetUtcNow() >= window.Deadline)

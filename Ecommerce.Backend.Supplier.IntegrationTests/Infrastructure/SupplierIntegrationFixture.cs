@@ -1032,6 +1032,8 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                     services.RemoveAll<IEmailSender>();
                     services.AddSingleton<IEmailSender>(passwordResetEmailSender);
                 }
+                services.RemoveAll<IGoogleIdTokenValidator>();
+                services.AddSingleton<IGoogleIdTokenValidator, SyntheticGoogleIdTokenValidator>();
                 services.RemoveAll<IAssistantAiProvider>();
                 services.AddSingleton<IntegrationAssistantAiProvider>();
                 services.AddSingleton<IAssistantAiProvider>(provider =>

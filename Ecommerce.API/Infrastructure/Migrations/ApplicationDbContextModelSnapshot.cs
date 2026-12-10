@@ -249,6 +249,48 @@ namespace Ecommerce_Backend.Ecommerce.API.Infrastructure.Migrations
                     b.ToTable("BiddingLifecycleWork", "dbo");
                 });
 
+            modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingOperationReceipt", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<Guid?>("AwardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("BiddingRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("BuyerUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CompletedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<string>("ResponseJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("SupplierUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("OperationId");
+
+                    b.HasIndex("BuyerUserId", "BiddingRequestId");
+
+                    b.HasIndex("SupplierUserId", "BiddingRequestId");
+
+                    b.ToTable("BiddingOperationReceipts", (string)null);
+                });
+
             modelBuilder.Entity("Ecommerce_Backend.Domain.Entities.Bidding.BiddingOrderLink", b =>
                 {
                     b.Property<Guid>("BiddingAwardId")

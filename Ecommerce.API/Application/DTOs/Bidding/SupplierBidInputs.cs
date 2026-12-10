@@ -29,6 +29,7 @@ public sealed record SupplierBidItemInput
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveSupplierBid : IValidatableObject
 {
+    [Required] public Guid OperationId { get; init; }
     [Required, MinLength(1), MaxLength(BiddingRequest.ItemLimit)]
     public SupplierBidItemInput[] Items { get; init; } = [];
     [MinLength(8), MaxLength(8)]
@@ -78,6 +79,7 @@ public sealed record SupplierBidItemInputV2 : IValidatableObject
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveSupplierBidV2 : IValidatableObject
 {
+    [Required] public Guid OperationId { get; init; }
     [Required, MinLength(1), MaxLength(BiddingRequest.ItemLimit)] public SupplierBidItemInputV2[] Items { get; init; } = [];
     [MinLength(8), MaxLength(8)] public byte[]? RowVersion { get; init; }
     [StringLength(SupplierBid.TermsLimit)] public string? Terms { get; init; }
@@ -93,7 +95,7 @@ public sealed record SaveSupplierBidV2 : IValidatableObject
 
     public SaveSupplierBid ToLegacy() => new()
     {
-        Items = Items.Select(item => item.ToLegacy()).ToArray(), RowVersion = RowVersion,
+        OperationId = OperationId, Items = Items.Select(item => item.ToLegacy()).ToArray(), RowVersion = RowVersion,
         Terms = Terms, RevisionReason = RevisionReason
     };
 }
@@ -101,6 +103,7 @@ public sealed record SaveSupplierBidV2 : IValidatableObject
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WithdrawSupplierBid
 {
+    [Required] public Guid OperationId { get; init; }
     [Required, MinLength(8), MaxLength(8)]
     public byte[]? RowVersion { get; init; }
     [Required, StringLength(SupplierBid.ReasonLimit)]

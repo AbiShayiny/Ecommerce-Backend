@@ -98,11 +98,11 @@ public sealed partial class SupplierBidsIntegrationTests
         var singleBid = await Submit(single.Token, request, [Offer(first, singleProduct, 4.50m), Offer(second, singleProduct, 4.50m)]);
         var original = await Submit(partialFirst.Token, request, [Offer(first, firstProduct, 8m, 36)]);
         var revised = await Read<SupplierBidResponse>(HttpStatusCode.OK, HttpMethod.Put, $"{Bids}/{original.Id}", partialFirst.Token,
-            new SaveSupplierBid { RowVersion = original.RowVersion, Items = [Offer(first, firstProduct, 3.50m, 36)] });
+            new SaveSupplierBid { OperationId = Guid.NewGuid(), RowVersion = original.RowVersion, Items = [Offer(first, firstProduct, 3.50m, 36)] });
         var secondBid = await Submit(partialSecond.Token, request, [Offer(second, secondProduct, 4m, 36)]);
         var removed = await Submit(withdrawn.Token, request, [Offer(first, withdrawnProduct, 1m), Offer(second, withdrawnProduct, 1m)]);
         await Expect(HttpStatusCode.OK, HttpMethod.Post, $"{Bids}/{removed.Id}/withdraw", withdrawn.Token,
-            new WithdrawSupplierBid { RowVersion = removed.RowVersion, Reason = "Unavailable" });
+            new WithdrawSupplierBid { OperationId = Guid.NewGuid(), RowVersion = removed.RowVersion, Reason = "Unavailable" });
 
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

@@ -26,12 +26,15 @@ public sealed class OrderReviewsController(
     ApplicationDbContext dbContext,
     ILogger<OrderReviewsController> logger) : ControllerBase
 {
-    [HttpGet("/api/review-operations/{operationId}")]
-    public async Task<IActionResult> GetOperation(string operationId, CancellationToken cancellationToken)
+    [HttpGet("/api/review-operations/{operationId?}")]
+    public async Task<IActionResult> GetOperation(string? operationId, [FromQuery] Guid? orderId,
+        [FromQuery] int? productId, CancellationToken cancellationToken)
     {
         var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
         if (account is null || !Guid.TryParse(User.FindFirst(JwtOptions.SessionClaimType)?.Value, out var sessionId))
             return Unauthorized();
+        if (operationId is null)
+            return await DiscoverOperations(account, sessionId, orderId, productId, cancellationToken);
         if (!Guid.TryParseExact(operationId, "D", out var parsed) || parsed == Guid.Empty)
             return BadRequest(new ProblemDetails { Title = "Operation identifier must be a non-empty GUID." });
         try
@@ -51,6 +54,60 @@ public sealed class OrderReviewsController(
         {
             logger.LogWarning("Review operation lookup is temporarily unavailable.");
             return Problem(statusCode: 503, title: "Review operation lookup is temporarily unavailable.");
+        }
+    }
+
+    /// <summary>
+    /// Discovers durable review commits for an owned order item on another device.
+    /// An empty list does not establish the outcome of legacy writes that had no operation ID.
+    /// </summary>
+    [NonAction]
+    [ProducesResponseType<ReviewOperationDiscoveryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> DiscoverOperations(
+        AuthenticatedJwtAccount account, Guid sessionId, Guid? orderId, int? productId,
+        CancellationToken cancellationToken)
+    {
+        if (orderId is null || orderId == Guid.Empty || productId is null || productId <= 0)
+            return BadRequest(new ProblemDetails { Title = "A non-empty order ID and positive product ID are required." });
+
+        try
+        {
+            var access = await ReviewBuyerAccess.CheckAsync(
+                dbContext, account, sessionId, TimeProvider.System, cancellationToken);
+            if (access == ReviewBuyerAccess.Outcome.Unauthorized) return Unauthorized();
+            if (access == ReviewBuyerAccess.Outcome.Forbidden) return Forbid();
+
+            var ownedOrderId = orderId.Value;
+            var ownedProductId = productId.Value;
+            var ownsItem = await dbContext.Orders.AsNoTracking().AnyAsync(order =>
+                order.Id == ownedOrderId && order.BuyerUserId == account.UserId &&
+                dbContext.Set<OrderItem>().Any(item => item.OrderId == ownedOrderId && item.ProductId == ownedProductId),
+                cancellationToken);
+            if (!ownsItem) return NotFound();
+
+            var receipts = await dbContext.ReviewOperationReceipts.AsNoTracking()
+                .Where(row => row.BuyerUserId == account.UserId && row.OrderId == ownedOrderId && row.ProductId == ownedProductId)
+                .OrderByDescending(row => row.CompletedAtUtc)
+                .ThenByDescending(row => row.OperationId)
+                .Take(20)
+                .Select(row => new ReviewOperationReceiptResponse(
+                    row.OperationId.ToString("D"), row.Action, row.OrderId, row.ProductId,
+                    row.ReviewId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    row.VersionTicks == null ? null : ReviewVersionTag(row.VersionTicks.Value),
+                    row.CompletedAtUtc))
+                .ToArrayAsync(cancellationToken);
+
+            return Ok(new ReviewOperationDiscoveryResponse(receipts));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (SqlServerAvailability.IsUnavailable(exception))
+        {
+            logger.LogWarning("Review operation discovery is temporarily unavailable.");
+            return Problem(statusCode: 503, title: "Review operation discovery is temporarily unavailable.");
         }
     }
 

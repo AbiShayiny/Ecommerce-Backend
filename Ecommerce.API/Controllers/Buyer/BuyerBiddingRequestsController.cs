@@ -378,12 +378,12 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
 
     [HttpPost("{id:long}/publish")]
     public Task<ActionResult<BiddingRequestResponse>> Publish(long id, PublishBiddingDraft input, CancellationToken cancellationToken) =>
-        Change(id, input.RowVersion, buyerId => requests.PublishAsync(buyerId, id, input.RowVersion!, cancellationToken),
+        Change(id, input.RowVersion, buyerId => requests.PublishAsync(buyerId, id, input.OperationId, input.RowVersion!, cancellationToken),
             cancellationToken);
 
     [HttpPost("v2/{id:long}/publish")]
     public Task<ActionResult<BiddingRequestDetailV2>> PublishV2(long id, PublishBiddingDraft input, CancellationToken cancellationToken) =>
-        ChangeV2(id, input.RowVersion, buyerId => requests.PublishAsync(buyerId, id, input.RowVersion!, cancellationToken), cancellationToken);
+        ChangeV2(id, input.RowVersion, buyerId => requests.PublishAsync(buyerId, id, input.OperationId, input.RowVersion!, cancellationToken), cancellationToken);
 
     [HttpPost("{id:long}/extend")]
     [ProducesResponseType<BiddingExtensionResponse>(StatusCodes.Status200OK)]
@@ -417,12 +417,12 @@ public sealed class BuyerBiddingRequestsController(IBiddingRequestService reques
 
     [HttpPost("{id:long}/cancel")]
     public Task<ActionResult<BiddingRequestResponse>> Cancel(long id, CancelBiddingRequest input, CancellationToken cancellationToken) =>
-        Change(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.RowVersion!, input.Reason, cancellationToken),
+        Change(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.OperationId, input.RowVersion!, input.Reason, cancellationToken),
             cancellationToken);
 
     [HttpPost("v2/{id:long}/cancel")]
     public Task<ActionResult<BiddingRequestDetailV2>> CancelV2(long id, CancelBiddingRequest input, CancellationToken cancellationToken) =>
-        ChangeV2(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.RowVersion!, input.Reason, cancellationToken), cancellationToken);
+        ChangeV2(id, input.RowVersion, buyerId => requests.CancelAsync(buyerId, id, input.OperationId, input.RowVersion!, input.Reason, cancellationToken), cancellationToken);
 
     private Task<ActionResult<BiddingRequestResponse>> Change(long id, byte[]? rowVersion,
         Func<int, Task<BiddingRequestResult>> operation, CancellationToken cancellationToken, bool noContent = false) =>

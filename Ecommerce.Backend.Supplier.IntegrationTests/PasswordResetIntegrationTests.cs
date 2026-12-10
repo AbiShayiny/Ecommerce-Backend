@@ -244,3 +244,48 @@ public sealed class PasswordResetIntegrationTests(SupplierIntegrationFixture fix
 
     private sealed record TestHttpResponse(HttpStatusCode StatusCode, string Body);
 }
+
+public sealed class SyntheticPasswordResetFlowIntegrationTests(SupplierIntegrationFixture fixture)
+    : IClassFixture<SupplierIntegrationFixture>
+{
+    [Fact]
+    public async Task InMemoryResetEmailCompletesSyntheticRequestAndConfirmationFlow()
+    {
+        fixture.PasswordResetEmailSender.Clear();
+        var account = await fixture.CreateUserAsync(UserRoles.Buyer);
+        await using (var setup = fixture.Services.CreateAsyncScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.Buyers.Add(new Ecommerce_Backend.Domain.Entities.Buyer.Buyer
+                { ApplicationUserId = account.UserId, FullName = "Synthetic Reset Buyer" });
+            await db.SaveChangesAsync();
+        }
+
+        using var request = await fixture.Client.PostAsJsonAsync("/api/auth/password-reset", new { email = account.Email });
+        Assert.Equal(HttpStatusCode.OK, request.StatusCode);
+        var requestBody = await request.Content.ReadAsStringAsync();
+        var email = Assert.Single(fixture.PasswordResetEmailSender.Messages);
+        Assert.Equal(account.Email, email.ToAddress);
+        var resetLink = email.TextBody.Split("\n\n", StringSplitOptions.None).Last();
+        var query = QueryHelpers.ParseQuery(new Uri(resetLink).Query);
+        var token = query["token"].ToString();
+        Assert.False(string.IsNullOrWhiteSpace(token));
+        Assert.DoesNotContain(token, requestBody, StringComparison.Ordinal);
+
+        const string newPassword = "SyntheticResetPassword-2026!";
+        using var confirmation = await fixture.Client.PostAsJsonAsync(
+            "/api/auth/password-reset/confirm",
+            new { email = account.Email, token, newPassword, confirmPassword = newPassword });
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        var confirmationBody = await confirmation.Content.ReadAsStringAsync();
+        Assert.Contains(PasswordResetConfirmResponse.SuccessMessage, confirmationBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, confirmationBody, StringComparison.Ordinal);
+
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByIdAsync(account.UserId.ToString("D"));
+        Assert.NotNull(user);
+        Assert.True(await userManager.CheckPasswordAsync(user, newPassword));
+    }
+
+}
