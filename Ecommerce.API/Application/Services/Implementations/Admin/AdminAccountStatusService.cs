@@ -1,7 +1,6 @@
 using System.Data;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Admin;
-using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Infrastructure.Data;
@@ -14,7 +13,6 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Admin;
 public sealed class AdminAccountStatusService(
     ApplicationDbContext dbContext,
     UserManager<ApplicationUser> userManager,
-    IAuthSessionService authSessionService,
     ILogger<AdminAccountStatusService> logger) : IAdminAccountStatusService
 {
     public async Task<AdminAccountStatusResult> SetStatusAsync(
@@ -97,12 +95,6 @@ public sealed class AdminAccountStatusService(
                 }
 
                 throw new InvalidOperationException("Identity rejected the account status update.");
-            }
-
-            if (!isActive)
-            {
-                await authSessionService.RevokeAllUserSessionsAsync(
-                    targetId, AuthSessionService.IneligibleReason, cancellationToken);
             }
 
             dbContext.AdminAccountStatusAudits.Add(new AdminAccountStatusAudit

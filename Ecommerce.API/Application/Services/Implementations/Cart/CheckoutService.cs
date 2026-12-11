@@ -25,18 +25,6 @@ public sealed class CheckoutService(
 {
     private const decimal MaximumOrderTotal = 9_999_999_999_999_999.99m;
 
-    public async Task<CheckoutResponse?> FindCommittedAsync(
-        Guid buyerUserId, Guid idempotencyKey, CancellationToken cancellationToken)
-    {
-        if (buyerUserId == Guid.Empty || idempotencyKey == Guid.Empty)
-            return null;
-
-        var orders = await dbContext.Orders.AsNoTracking()
-            .Where(order => order.BuyerUserId == buyerUserId && order.CheckoutKey == idempotencyKey)
-            .OrderBy(order => order.SupplierId).ToListAsync(cancellationToken);
-        return orders.Count == 0 ? null : Success(orders).Checkout;
-    }
-
     public async Task<CheckoutResult> CheckoutAsync(
         Guid buyerUserId, Guid idempotencyKey, CheckoutRequest request, CancellationToken cancellationToken)
     {
@@ -171,7 +159,6 @@ public sealed class CheckoutService(
         }
 
         var orders = new List<Order>();
-        var placedAt = DateTimeOffset.UtcNow;
         foreach (var group in lines.GroupBy(line => line.Product.SupplierId).OrderBy(group => group.Key))
         {
             var snapshots = group.Select(line => new OrderItem(
@@ -182,7 +169,7 @@ public sealed class CheckoutService(
             }
 
             orders.Add(Order.FromCheckout(
-                buyerUserId, group.Key, currency, method, checkoutKey, snapshots, pickupBySupplier[group.Key], placedAt));
+                buyerUserId, group.Key, currency, method, checkoutKey, snapshots, pickupBySupplier[group.Key]));
         }
 
         return orders;

@@ -18,10 +18,8 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
                 throw new ArgumentException("The update timestamp must be UTC.", nameof(updatedAtUtc));
             }
 
-            var name = request.Name.Trim();
-            var description = request.Description.Trim();
-            var scalarsChanged = product.Name != name
-                || product.Description != description
+            var scalarsChanged = product.Name != request.Name
+                || product.Description != request.Description
                 || product.CategoryId != request.CategoryId
                 || product.Price != request.Price
                 || product.StockQuantity != request.StockQuantity
@@ -36,8 +34,8 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
 
             if (scalarsChanged)
             {
-                product.Name = name;
-                product.Description = description;
+                product.Name = request.Name;
+                product.Description = request.Description;
                 product.CategoryId = request.CategoryId;
                 product.Price = request.Price;
                 product.StockQuantity = request.StockQuantity;

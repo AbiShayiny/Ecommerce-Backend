@@ -1,21 +1,15 @@
 using Ecommerce_Backend.Application.DTOs.Product;
-using Ecommerce_Backend.Application.DTOs.Review;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
-using Ecommerce_Backend.Application.Repositories.Interfaces.Review;
 using Ecommerce_Backend.Application.Services.Implementations.Product;
-using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Product;
 using Ecommerce_Backend.Domain.Enums.Product;
-using Ecommerce_Backend.Domain.Enums.Supplier;
 using Ecommerce_Backend.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
-using CategoryEntity = Ecommerce_Backend.Domain.Entities.Category.Category;
 
 namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
 {
-    public sealed class ProductRepository : IProductRepository, IProductCheckoutInventory, IProductModerationRepository,
-        IProductReviewRepository
+    public sealed class ProductRepository : IProductCheckoutInventory, IProductModerationRepository
     {
         private readonly ApplicationDbContext _dbContext;
 
@@ -39,15 +33,9 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
 
         public async Task<(IReadOnlyList<ProductSummaryResponse> Items, int TotalCount)> ListPublishedAsync(
             ProductListQuery query,
-            int[] eligibleCategoryIds,
             CancellationToken cancellationToken)
         {
-            if (eligibleCategoryIds.Length == 0)
-            {
-                return (Array.Empty<ProductSummaryResponse>(), 0);
-            }
-
-            var products = PubliclyVisibleProducts(eligibleCategoryIds);
+            var products = PublicProducts();
             if (query.Search is { } search)
             {
                 products = products.Where(product => product.Name.Contains(search) || product.Description.Contains(search));
@@ -95,113 +83,30 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                     Price = product.Price,
                     IsInStock = product.StockQuantity > 0,
                     WarrantyDurationMonths = product.WarrantyDurationMonths,
-                    CreatedAt = DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc)
+                    CreatedAt = product.CreatedAt
                 })
                 .ToListAsync(cancellationToken);
 
             return (items, totalCount);
         }
 
-        public Task<ProductDetailResponse?> GetPublishedDetailAsync(
+        public async Task<ProductDetailResponse?> GetPublishedDetailAsync(
             int productId,
-            int[] eligibleCategoryIds,
             CancellationToken cancellationToken)
         {
-            if (eligibleCategoryIds.Length == 0)
-            {
-                return Task.FromResult<ProductDetailResponse?>(null);
-            }
+            var product = await GetPublicDetailProductAsync(productId, cancellationToken);
+            return product is null ? null : PublicProductDetailMapper.Map(product);
+        }
 
-            return PublicProductDetailMapper.Project(
-                    PubliclyVisibleProducts(eligibleCategoryIds).Where(product => product.Id == productId),
-                    _dbContext.Suppliers,
-                    _dbContext.Set<CategoryEntity>())
+        public Task<ProductEntity?> GetPublicDetailProductAsync(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            return PublicProducts()
+                .Include(product => product.Specifications)
+                .Include(product => product.Images)
                 .AsSingleQuery()
-                .SingleOrDefaultAsync(cancellationToken);
-        }
-
-        public Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
-            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken) =>
-            PubliclyVisibleProducts(eligibleCategoryIds)
-                .Where(product => EF.Constant(productIds).Contains(product.Id))
-                .Select(product => new { product.Id, product.CategoryId })
-                .ToDictionaryAsync(product => product.Id, product => product.CategoryId, cancellationToken);
-
-        public Task<string?> GetPublicImageStorageKeyAsync(
-            int productId,
-            int imageId,
-            int[] eligibleCategoryIds,
-            CancellationToken cancellationToken)
-        {
-            if (productId <= 0 || imageId <= 0 || eligibleCategoryIds.Length == 0)
-            {
-                return Task.FromResult<string?>(null);
-            }
-
-            return PubliclyVisibleProducts(eligibleCategoryIds)
-                .Where(product => product.Id == productId)
-                .SelectMany(product => product.Images)
-                .Where(image => image.Id == imageId && image.ProductId == productId &&
-                    image.ModerationStatus == ProductImageModerationStatus.Approved)
-                .Select(image => image.StorageKey)
-                .SingleOrDefaultAsync(cancellationToken);
-        }
-
-        public Task<string?> GetAdminImageStorageKeyAsync(
-            int productId,
-            int imageId,
-            CancellationToken cancellationToken)
-        {
-            if (productId <= 0 || imageId <= 0)
-            {
-                return Task.FromResult<string?>(null);
-            }
-
-            return _dbContext.Set<ProductEntity>()
-                .AsNoTracking()
-                .TagWith("AdminProductImagePreviewKey")
-                .Where(product => product.Id == productId)
-                .SelectMany(product => product.Images)
-                .Where(image => image.Id == imageId && image.ProductId == productId)
-                .Select(image => image.StorageKey)
-                .SingleOrDefaultAsync(cancellationToken);
-        }
-
-        public async Task<ProductReviewsResponse?> GetPublicReviewsAsync(
-            int productId, ProductReviewsQuery query, int[] eligibleCategoryIds, CancellationToken cancellationToken)
-        {
-            if (eligibleCategoryIds.Length == 0)
-            {
-                return null;
-            }
-
-            var offset = ((long)query.Page - 1) * query.PageSize;
-            var skip = (int)Math.Min(offset, int.MaxValue);
-            // SQL Server's ROW_NUMBER pagination adds Skip and Take as integers.
-            var take = Math.Min(query.PageSize, int.MaxValue - skip);
-            var reviews = _dbContext.Reviews.AsNoTracking();
-            var result = await PubliclyVisibleProducts(eligibleCategoryIds)
-                .Where(product => product.Id == productId)
-                .Select(product => new
-                {
-                    Count = reviews.Count(review => review.ProductId == product.Id),
-                    Average = reviews.Where(review => review.ProductId == product.Id)
-                        .Average(review => (double?)review.Rating),
-                    Items = reviews.Where(review => review.ProductId == product.Id)
-                        .OrderByDescending(review => review.CreatedAtUtc)
-                        .ThenByDescending(review => review.Id)
-                        .Skip(skip)
-                        .Take(take)
-                        .Select(review => new ProductReviewResponse(
-                            review.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), review.Rating, review.Comment, review.CreatedAtUtc, "Anonymous"))
-                        .ToList()
-                })
-                .AsSingleQuery()
-                .SingleOrDefaultAsync(cancellationToken);
-
-            return result is null ? null : new ProductReviewsResponse(
-                result.Items, query.Page, query.PageSize, result.Count,
-                (int)(((long)result.Count + query.PageSize - 1) / query.PageSize), result.Average);
+                .SingleOrDefaultAsync(product => product.Id == productId, cancellationToken);
         }
 
         public Task<ProductEntity?> GetOwnedDetailProductAsync(
@@ -217,31 +122,15 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
         }
 
-        public Task<ProductEntity?> LockOwnedProductAsync(
-            int productId, int supplierId, CancellationToken cancellationToken) =>
-            ProductsWithUpdateLock(productId).AsTracking().SingleOrDefaultAsync(
-                product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
-
-        public async Task<ProductEntity?> GetOwnedProductForUpdateAsync(
+        public Task<ProductEntity?> GetOwnedProductForUpdateAsync(
             int productId,
             int supplierId,
             CancellationToken cancellationToken)
         {
-            var product = await LockOwnedProductAsync(productId, supplierId, cancellationToken);
-            if (product is null)
-            {
-                return null;
-            }
-
-            // The Product lock serializes specification replacement. Keep the existing
-            // specification rows stable without scanning or locking adjacent Products' rows.
-            await _dbContext.Set<ProductSpecification>().FromSqlInterpolated($"""
-                SELECT * FROM [dbo].[ProductSpecification]
-                WITH (REPEATABLEREAD, FORCESEEK (IX_ProductSpecification_ProductId ([ProductId])))
-                WHERE [ProductId] = {productId}
-                """).AsTracking().LoadAsync(cancellationToken);
-            await _dbContext.Entry(product).Collection(item => item.Images).LoadAsync(cancellationToken);
-            return product;
+            return _dbContext.Set<ProductEntity>()
+                .AsTracking()
+                .Include(product => product.Specifications)
+                .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
         }
 
         public Task<ProductEntity?> GetOwnedProductForImageManagementAsync(
@@ -253,71 +142,6 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .AsTracking()
                 .Include(product => product.Images)
                 .SingleOrDefaultAsync(product => product.Id == productId && product.SupplierId == supplierId, cancellationToken);
-        }
-
-        public Task<ProductEntity?> GetOwnedProductImageUploadPreflightAsync(
-            int productId,
-            int supplierId,
-            CancellationToken cancellationToken) =>
-            _dbContext.Set<ProductEntity>()
-                .AsNoTracking()
-                .Include(product => product.Images)
-                .Where(product => product.Id == productId && product.SupplierId == supplierId)
-                .SingleOrDefaultAsync(cancellationToken);
-
-        public async Task<ProductEntity?> LockOwnedProductForImageUploadAsync(
-            int productId,
-            int supplierId,
-            CancellationToken cancellationToken)
-        {
-            var product = await ProductsWithUpdateLock(productId).AsTracking()
-                .SingleOrDefaultAsync(
-                    candidate => candidate.Id == productId && candidate.SupplierId == supplierId,
-                    cancellationToken);
-            if (product is null)
-            {
-                return null;
-            }
-
-            await _dbContext.Entry(product).Collection(candidate => candidate.Images).LoadAsync(cancellationToken);
-            return product;
-        }
-
-        public async Task<ProductEntity?> LockOwnedProductForImageReorderingAsync(
-            int productId,
-            int supplierId,
-            CancellationToken cancellationToken)
-        {
-            var product = await ProductsWithUpdateLock(productId)
-                .TagWith("ProductImageReorderProductLock")
-                .AsTracking()
-                .SingleOrDefaultAsync(
-                    candidate => candidate.Id == productId && candidate.SupplierId == supplierId,
-                    cancellationToken);
-            if (product is null)
-            {
-                return null;
-            }
-
-            await _dbContext.Entry(product).Collection(candidate => candidate.Images).LoadAsync(cancellationToken);
-            return product;
-        }
-
-        public async Task<ProductEntity?> LockProductForImageModerationAsync(
-            int productId,
-            CancellationToken cancellationToken)
-        {
-            var product = await ProductsWithUpdateLock(productId)
-                .TagWith("ProductImageModerationProductLock")
-                .AsTracking()
-                .SingleOrDefaultAsync(candidate => candidate.Id == productId, cancellationToken);
-            if (product is null)
-            {
-                return null;
-            }
-
-            await _dbContext.Entry(product).Collection(candidate => candidate.Images).LoadAsync(cancellationToken);
-            return product;
         }
 
         public Task<ProductEntity?> GetProductForImageModerationAsync(
@@ -339,7 +163,7 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 .SingleOrDefaultAsync(product => product.Id == productId, cancellationToken);
         }
 
-        public async Task<(IReadOnlyList<SupplierProductListItemResponse> Items, int TotalCount)> ListOwnedProductsAsync(
+        public async Task<(IReadOnlyList<ProductEntity> Items, int TotalCount)> ListOwnedProductsAsync(
             int supplierId,
             SupplierProductListQuery query,
             CancellationToken cancellationToken)
@@ -373,18 +197,12 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 products = products.Where(product => product.Status == status);
             }
 
-            if (query.ModerationStatus is { } moderationStatus)
+            products = query.Availability switch
             {
-                products = products.Where(product => product.ModerationStatus == moderationStatus);
-            }
-
-            products = (query.InStock, query.Availability) switch
-            {
-                (true, _) or (_, SupplierProductListQuery.InStockAvailability) =>
-                    products.Where(product => product.StockQuantity > 0),
-                (false, _) or (_, SupplierProductListQuery.OutOfStockAvailability) =>
-                    products.Where(product => product.StockQuantity == 0),
-                _ => products
+                SupplierProductListQuery.AllAvailability => products,
+                SupplierProductListQuery.InStockAvailability => products.Where(product => product.StockQuantity > 0),
+                SupplierProductListQuery.OutOfStockAvailability => products.Where(product => product.StockQuantity == 0),
+                _ => throw new ArgumentException("Unsupported stock availability.", nameof(query))
             };
 
             var (lowerUtc, upperUtc) = GetCreationDateBounds(query.CreatedFrom, query.CreatedTo);
@@ -402,7 +220,7 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
             var offset = ((long)query.Page - 1) * query.PageSize;
             if (offset >= totalCount)
             {
-                return (Array.Empty<SupplierProductListItemResponse>(), totalCount);
+                return (Array.Empty<ProductEntity>(), totalCount);
             }
 
             var ordered = query.Sort switch
@@ -417,15 +235,7 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
             var items = await ordered.ThenBy(product => product.Id)
                 .Skip((int)offset)
                 .Take(query.PageSize)
-                .Select(product => new SupplierProductListItemResponse(
-                    product.Id,
-                    product.CategoryId,
-                    product.Name,
-                    product.Price,
-                    product.StockQuantity,
-                    product.Status,
-                    product.ModerationStatus,
-                    DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc)))
+                .Include(product => product.Specifications)
                 .ToListAsync(cancellationToken);
 
             return (items, totalCount);
@@ -504,41 +314,9 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                     product => product.StockQuantity, product => product.StockQuantity - quantity), cancellationToken) == 1;
         }
 
-        public IQueryable<ProductEntity> SupplierBiddingProducts(int supplierId, int[] eligibleCategoryIds)
-        {
-            var suppliers = MarketplaceSupplierIds(DateTimeOffset.UtcNow);
-            return BiddingCatalogue(eligibleCategoryIds).Where(product => product.SupplierId == supplierId &&
-                product.StockQuantity > 0 && suppliers.Contains(product.SupplierId));
-        }
-
-        public IQueryable<ProductEntity> BiddingCatalogue(int[] eligibleCategoryIds) =>
-            PublicProducts().Where(product => EF.Constant(eligibleCategoryIds).Contains(product.CategoryId) &&
-                _dbContext.Set<Ecommerce_Backend.Domain.Entities.Supplier.SupplierCategory>().Any(category =>
-                    category.SupplierId == product.SupplierId && category.CategoryId == product.CategoryId));
-
         private IQueryable<ProductEntity> PublicProducts() => _dbContext.Set<ProductEntity>()
             .AsNoTracking()
             .Where(product => product.Status == ProductStatus.Published
                 && product.ModerationStatus == ProductModerationStatus.Active);
-
-        private IQueryable<ProductEntity> PubliclyVisibleProducts(int[] eligibleCategoryIds)
-        {
-            var suppliers = MarketplaceSupplierIds(DateTimeOffset.UtcNow);
-            return PublicProducts().Where(product =>
-                EF.Constant(eligibleCategoryIds).Contains(product.CategoryId) && suppliers.Contains(product.SupplierId));
-        }
-
-        public IQueryable<int> MarketplaceSupplierIds(DateTimeOffset now) =>
-            _dbContext.Suppliers.Where(supplier =>
-                    supplier.ApprovalStatus == SupplierApprovalStatus.Approved &&
-                    supplier.ApplicationUser.IsActive &&
-                    (!supplier.ApplicationUser.LockoutEnabled ||
-                     supplier.ApplicationUser.LockoutEnd == null || supplier.ApplicationUser.LockoutEnd < now) &&
-                    _dbContext.UserRoles.Count(membership => membership.UserId == supplier.ApplicationUserId) == 1 &&
-                    (from membership in _dbContext.UserRoles
-                     join role in _dbContext.Roles on membership.RoleId equals role.Id
-                     where membership.UserId == supplier.ApplicationUserId &&
-                           EF.Functions.Collate(role.Name!, "Latin1_General_100_BIN2") == UserRoles.Supplier
-                     select membership).Any()).Select(supplier => supplier.Id);
     }
 }

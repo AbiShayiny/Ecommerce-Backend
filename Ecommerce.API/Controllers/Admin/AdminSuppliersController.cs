@@ -45,19 +45,17 @@ public sealed class AdminSuppliersController(
         }
 
         var decision = Enum.Parse<SupplierApprovalStatus>(request.ApprovalStatus!, ignoreCase: true);
-        var result = await approvalService.DecideAsync(
-            supplierId, actor.UserId, decision, request.RejectionReason, cancellationToken);
-        if (result.Outcome == Ecommerce_Backend.Application.DTOs.Supplier.SupplierManagementOutcome.NotFound)
+        var currentStatus = await approvalService.DecideAsync(supplierId, actor.UserId, decision, cancellationToken);
+
+        if (currentStatus is null)
         {
             return NotFound();
         }
 
-        if (result.Outcome != Ecommerce_Backend.Application.DTOs.Supplier.SupplierManagementOutcome.Succeeded)
+        if (currentStatus != decision)
         {
             return Problem(
-                title: result.Outcome == Ecommerce_Backend.Application.DTOs.Supplier.SupplierManagementOutcome.DocumentsNotReady
-                    ? "Both current NIC documents must pass verification and malware scanning before approval."
-                    : "The supplier cannot transition to the requested approval status.",
+                title: "The supplier cannot transition to the requested approval status.",
                 statusCode: StatusCodes.Status409Conflict);
         }
 

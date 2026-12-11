@@ -11,9 +11,6 @@ public interface ICheckoutService
     /// </summary>
     Task<CheckoutResult> CheckoutAsync(
         Guid buyerUserId, Guid idempotencyKey, CheckoutRequest request, CancellationToken cancellationToken);
-
-    /// <summary>Returns committed orders for this buyer and key, or null when the outcome is unresolved.</summary>
-    Task<CheckoutResponse?> FindCommittedAsync(Guid buyerUserId, Guid idempotencyKey, CancellationToken cancellationToken);
 }
 
 public enum CheckoutStatus

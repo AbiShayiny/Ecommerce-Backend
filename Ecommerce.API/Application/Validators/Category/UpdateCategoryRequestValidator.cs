@@ -11,6 +11,5 @@ public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCat
         RuleFor(request => request.ParentId).GreaterThan(0).When(request => request.ParentId.HasValue);
         RuleFor(request => request.RowVersion).Must(version => version is { Length: 8 })
             .WithMessage("A valid category row version is required.");
-        RuleFor(request => request.Description).MaximumLength(2000);
     }
 }

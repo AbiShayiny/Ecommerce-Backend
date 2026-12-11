@@ -23,7 +23,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
     private const byte LogoutReason = 1;
     private const byte ReuseReason = 2;
     internal const byte PasswordResetReason = 3;
-    internal const byte IneligibleReason = 4;
+    private const byte IneligibleReason = 4;
 
     // Lock the user, role membership and role-specific eligibility under held locks,
     // then the session, then the token. Locator reads run outside the
@@ -337,51 +337,6 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
 
         var user = await LockUserAsync(userId, cancellationToken);
         if (user is null || !await HasAdminRoleAsync(userId, cancellationToken))
-        {
-            return null;
-        }
-
-        dbContext.Users.Attach(user);
-        return user;
-    }
-
-    internal async Task<ApplicationUser?> LockEligiblePasswordResetUserAsync(
-        Guid userId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (dbContext.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException("Password reset requires a caller-owned transaction.");
-        }
-
-        if (dbContext.ChangeTracker.Entries<ApplicationUser>().Any(entry => entry.Entity.Id == userId))
-        {
-            throw new InvalidOperationException("Password reset requires a fresh account snapshot.");
-        }
-
-        var user = await LockUserAsync(userId, cancellationToken);
-        if (user is null)
-        {
-            return null;
-        }
-
-        string? role = null;
-        foreach (var candidateRole in new[] { UserRoles.Admin, UserRoles.Buyer, UserRoles.Supplier })
-        {
-            if (await HasExpectedRoleAsync(userId, candidateRole, cancellationToken))
-            {
-                role = candidateRole;
-                break;
-            }
-        }
-
-        if (role is null)
-        {
-            return null;
-        }
-
-        var now = await GetUtcNowAsync(cancellationToken);
-        if (!await IsEligibleForRoleAsync(user, role, now, cancellationToken))
         {
             return null;
         }

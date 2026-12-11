@@ -3,8 +3,6 @@ using System;
 using System.Text.Json;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Configuration;
-using Ecommerce_Backend.Domain.Constants;
-using Ecommerce_Backend.Domain.Enums.Supplier;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -14,8 +12,7 @@ namespace Ecommerce_Backend.Infrastructure.ExternalServices.Authentication;
 
 public sealed class JwtAccountStateEvents(
     IJwtAccountStateReader accountStateReader,
-    IAuthSessionService authSessionService,
-    IJwtAccountStateStore supplierAccountStateStore) : JwtBearerEvents
+    IAuthSessionService authSessionService) : JwtBearerEvents
 {
     public override async Task TokenValidated(TokenValidatedContext context)
     {
@@ -56,32 +53,6 @@ public sealed class JwtAccountStateEvents(
         switch (state)
         {
             case JwtAccountState.Current:
-                if (string.Equals(role, UserRoles.Supplier, StringComparison.Ordinal))
-                {
-                    try
-                    {
-                        var supplierIsCurrent =
-                            await supplierAccountStateStore.IsActiveAsync(userId, cancellationToken) &&
-                            await supplierAccountStateStore.HasExactlySupplierRoleAsync(userId, cancellationToken) &&
-                            await supplierAccountStateStore.GetSupplierApprovalStatusAsync(userId, cancellationToken)
-                                == SupplierApprovalStatus.Approved;
-                        if (!supplierIsCurrent)
-                        {
-                            context.Fail("The Supplier account is no longer eligible.");
-                            return;
-                        }
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception)
-                    {
-                        context.Fail("The Supplier account state could not be verified.");
-                        return;
-                    }
-                }
-
                 context.HttpContext.Features.Set(
                     new AuthenticatedJwtAccount(userId, tokenVersion));
                 break;

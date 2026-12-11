@@ -21,6 +21,4 @@ public interface ICategoryService
     Task<bool> IsElectronicsEligibleAsync(int categoryId, CancellationToken cancellationToken);
     Task<CategoryWriteResult> CreateAsync(CreateCategoryRequest request, CancellationToken cancellationToken);
     Task<CategoryWriteResult> UpdateAsync(int id, UpdateCategoryRequest request, CancellationToken cancellationToken);
-    Task<CategoryWriteResult> DeactivateAsync(int id, CancellationToken cancellationToken);
-    Task<CategoryWriteResult> ReactivateAsync(int id, CancellationToken cancellationToken);
 }

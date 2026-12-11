@@ -175,14 +175,9 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 
         public bool TryReorderImages(IReadOnlyList<int>? imageIds)
         {
-            if (imageIds is null || imageIds.Count > MaximumImageCount || imageIds.Count != Images.Count)
+            if (imageIds is null || imageIds.Count is < 1 or > 5 || imageIds.Count != Images.Count)
             {
                 return false;
-            }
-
-            if (imageIds.Count == 0)
-            {
-                return true;
             }
 
             var imagesById = new Dictionary<int, ProductImage>();
@@ -220,7 +215,7 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 
         public bool CanRemoveImage(int imageId)
         {
-            if (imageId <= 0 || ModerationStatus == ProductModerationStatus.Suspended)
+            if (imageId <= 0)
             {
                 return false;
             }
@@ -246,8 +241,7 @@ namespace Ecommerce_Backend.Domain.Entities.Product
 
             var image = Images.FirstOrDefault(candidate => candidate.Id == imageId);
             if (image is null || image.ModerationStatus is not
-                (ProductImageModerationStatus.Pending or ProductImageModerationStatus.Approved or
-                 ProductImageModerationStatus.Rejected))
+                (ProductImageModerationStatus.Pending or ProductImageModerationStatus.Approved))
             {
                 return false;
             }
@@ -271,35 +265,14 @@ namespace Ecommerce_Backend.Domain.Entities.Product
             }
 
             var normalizedReason = reason.Trim();
-            if (normalizedReason.Length > ProductImage.MaximumRejectionReasonLength)
-            {
-                return false;
-            }
-
-            if (image.ModerationStatus == ProductImageModerationStatus.Rejected &&
-                !string.Equals(image.RejectionReason?.Trim(), normalizedReason, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            if (image.ModerationStatus is not
-                (ProductImageModerationStatus.Pending or ProductImageModerationStatus.Approved or
-                 ProductImageModerationStatus.Rejected))
-            {
-                return false;
-            }
-
-            if (image.ModerationStatus == ProductImageModerationStatus.Approved &&
-                Status == ProductStatus.Published &&
-                !Images.Any(candidate => candidate.Id != imageId &&
-                    candidate.ModerationStatus == ProductImageModerationStatus.Approved))
-            {
-                return false;
-            }
-
-            if (image.ModerationStatus != ProductImageModerationStatus.Rejected)
+            if (image.ModerationStatus == ProductImageModerationStatus.Pending)
             {
                 image.Reject(normalizedReason);
+            }
+            else if (image.ModerationStatus != ProductImageModerationStatus.Rejected
+                || image.RejectionReason?.Trim() != normalizedReason)
+            {
+                return false;
             }
 
             if (image.IsPrimary)
