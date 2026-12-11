@@ -15,6 +15,13 @@ public sealed class BiddingReceiptHashSerializationTests
         Assert.Equal("{\"action\":\"cancel\",\"id\":9223372036854775807,\"rowVersion\":\"+/////////8=\",\"reason\":\"\\u00E9 \\u6F22 \\uD83D\\uDE00 \\u003C\\u003E\\u0026\\u0027\\u002B\\u0060\\u0022\\\\/\"}", JsonSerializer.Serialize(new {action="cancel",id,rowVersion=unusual,reason}));
     }
     [Fact]
+    public void LifecycleTrimUsesDotNetWhitespaceRatherThanJavascriptWhitespace()
+    {
+        var reason="\u0085\uFEFFsynthetic\uFEFF\u0085".Trim();
+        Assert.Equal("{\"action\":\"cancel\",\"id\":1,\"rowVersion\":\"AQIDBAUGBwg=\",\"reason\":\"\\uFEFFsynthetic\\uFEFF\"}",
+            JsonSerializer.Serialize(new {action="cancel", id=1L, rowVersion=new byte[]{1,2,3,4,5,6,7,8}, reason}));
+    }
+    [Fact]
     public void SupplierHashJsonMatchesSyntheticClientContract()
     {
         var requestId=long.MaxValue; var id=long.MaxValue-1; var rowVersion=new byte[]{1,2,3,4,5,6,7,8};

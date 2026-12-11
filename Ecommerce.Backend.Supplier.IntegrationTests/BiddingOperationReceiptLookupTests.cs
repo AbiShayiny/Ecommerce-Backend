@@ -12,6 +12,57 @@ namespace Ecommerce.Backend.Supplier.IntegrationTests;
 
 public sealed class BiddingOperationReceiptLookupTests(SupplierIntegrationFixture fixture) : IClassFixture<SupplierIntegrationFixture>
 {
+    [Theory]
+    [InlineData("publish")]
+    [InlineData("cancel")]
+    [InlineData("extend")]
+    [InlineData("award")]
+    [InlineData("offer-submit")]
+    [InlineData("offer-revise")]
+    [InlineData("offer-withdraw")]
+    public async Task SyntheticReceiptIsReadForEachActionAndBoundToItsOwner(string action)
+    {
+        var supplierAction = action.StartsWith("offer-", StringComparison.Ordinal);
+        var owner = supplierAction ? (await fixture.CreateSupplierAsync(Ecommerce_Backend.Domain.Enums.Supplier.SupplierApprovalStatus.Approved)).UserId : (await fixture.CreateUserAsync(UserRoles.Buyer)).UserId;
+        var other = supplierAction ? (await fixture.CreateSupplierAsync(Ecommerce_Backend.Domain.Enums.Supplier.SupplierApprovalStatus.Approved)).UserId : (await fixture.CreateUserAsync(UserRoles.Buyer)).UserId;
+        var operation = Guid.NewGuid(); var award = Guid.NewGuid(); var now = DateTimeOffset.UtcNow;
+        var row = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("synthetic-" + action));
+        var request = new Ecommerce_Backend.Application.DTOs.Bidding.BiddingRequestResponse(long.MaxValue, null, "Synthetic", "Synthetic", null,
+            BiddingRequestStatus.Open, null, null, null, null, null, now, now, null, null, row, []);
+        var extension = new Ecommerce_Backend.Application.DTOs.Bidding.BiddingExtensionResponse(long.MaxValue, BiddingRequestStatus.Open,
+            1, 10, now, now.AddMinutes(10), null, 1, 1, "Synthetic", now, row);
+        var bid = new Ecommerce_Backend.Application.DTOs.Bidding.SupplierBidResponse(long.MaxValue, long.MaxValue, "Synthetic", null,
+            BiddingRequestStatus.Open, action == "offer-withdraw" ? SupplierBidStatus.Withdrawn : SupplierBidStatus.Active,
+            10, null, now, now, null, null, 1, row, []);
+        var response = supplierAction ? System.Text.Json.JsonSerializer.Serialize(bid, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) :
+            action == "extend" ? System.Text.Json.JsonSerializer.Serialize(extension) : System.Text.Json.JsonSerializer.Serialize(request);
+        await using (var scope = fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.BiddingOperationReceipts.Add(new BiddingOperationReceipt { OperationId = operation, BuyerUserId = supplierAction ? Guid.Empty : owner,
+                SupplierUserId = supplierAction ? owner : null, BiddingRequestId = long.MaxValue, Action = action,
+                RequestHash = hash, AwardId = action == "award" ? award : null, ResponseJson = response, CompletedAtUtc = now });
+            await db.SaveChangesAsync();
+        }
+        var path = $"/api/bidding/operations/{operation:D}?requestId={long.MaxValue}&action={action}";
+        async Task<HttpResponseMessage> Get(Guid user, string digest)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, path);
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fixture.IssueToken(user, supplierAction ? UserRoles.Supplier : UserRoles.Buyer));
+            message.Headers.Add("Bidding-Intent-Hash", digest);
+            return await fixture.Client.SendAsync(message);
+        }
+        using var good = await Get(owner, Convert.ToHexString(hash));
+        Assert.Equal(HttpStatusCode.OK, good.StatusCode);
+        var body = await good.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(long.MaxValue.ToString(), body.GetProperty("requestId").GetString());
+        Assert.Equal(action, body.GetProperty("action").GetString());
+        var idProperty = action == "award" || action == "extend" ? "biddingRequestId" : "id";
+        Assert.Equal(long.MaxValue.ToString(), body.GetProperty("result").GetProperty(idProperty).GetString());
+        using var foreign = await Get(other, Convert.ToHexString(hash)); Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var conflict = await Get(owner, new string('0', 64)); Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+    }
     [Fact]
     public async Task AllowedFrontendCanPreflightReceiptIntentHeader()
     {
