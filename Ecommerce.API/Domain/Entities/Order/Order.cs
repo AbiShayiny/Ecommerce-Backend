@@ -47,16 +47,20 @@ public sealed class Order
     public string? PickupCollectionAddress { get; private set; }
     public string? PickupCollectionDistrict { get; private set; }
     public string? PickupCollectionInstructions { get; private set; }
+    public DateTimeOffset? CreatedAtUtc { get; private set; }
+    public DateTimeOffset? PreparingAtUtc { get; private set; }
     public DateTimeOffset? ReadyAtUtc { get; private set; }
     public DateTimeOffset? CollectedAtUtc { get; private set; }
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
 
     internal static Order FromCheckout(Guid buyerUserId, int supplierId, string currency,
-        PaymentMethod method, Guid checkoutKey, IReadOnlyCollection<OrderItem> items, OrderPickupSnapshot? pickup)
+        PaymentMethod method, Guid? checkoutKey, IReadOnlyCollection<OrderItem> items, OrderPickupSnapshot? pickup,
+        DateTimeOffset placedAt)
     {
         var order = new Order(buyerUserId, supplierId, items.Sum(item => item.LineTotal), currency, method)
         {
             CheckoutKey = checkoutKey,
+            CreatedAtUtc = placedAt.ToUniversalTime(),
             IsPickupEnrolled = true,
             PickupCollectionAddress = pickup?.Address,
             PickupCollectionDistrict = pickup?.District,
@@ -67,6 +71,47 @@ public sealed class Order
     }
 
     internal void MarkPaymentConfirmed() => PaymentState = OrderPaymentState.PaymentConfirmed;
+
+    internal PreparationTransition StartPreparing(DateTimeOffset now)
+    {
+        var progress = GetFulfillmentProgress(IsPickupEnrolled, PreparingAtUtc, ReadyAtUtc, CollectedAtUtc);
+        if (progress == FulfillmentProgress.Unknown)
+        {
+            return PreparationTransition.PickupHistoryUnknown;
+        }
+
+        if (Payment is not { } payment || !HasConsistentPickupPayment(payment))
+        {
+            return PreparationTransition.PaymentRecordInconsistent;
+        }
+
+        if (progress is FulfillmentProgress.ReadyForCollection or FulfillmentProgress.Collected)
+        {
+            return PreparationTransition.InvalidFulfillmentTransition;
+        }
+
+        if (progress == FulfillmentProgress.Preparing)
+        {
+            return PreparationTransition.AlreadyApplied;
+        }
+
+        PreparingAtUtc = AtOrAfter(now, CreatedAtUtc);
+        return PreparationTransition.Applied;
+    }
+
+    internal static FulfillmentProgress GetFulfillmentProgress(
+        bool enrolled, DateTimeOffset? preparing, DateTimeOffset? ready, DateTimeOffset? collected) =>
+        (collected.HasValue, ready.HasValue, preparing.HasValue, enrolled) switch
+        {
+            (true, _, _, _) => FulfillmentProgress.Collected,
+            (_, true, _, _) => FulfillmentProgress.ReadyForCollection,
+            (_, _, true, _) => FulfillmentProgress.Preparing,
+            (_, _, _, true) => FulfillmentProgress.Received,
+            _ => FulfillmentProgress.Unknown
+        };
+
+    private static DateTimeOffset AtOrAfter(DateTimeOffset now, DateTimeOffset? earliest) =>
+        (earliest is { } timestamp && timestamp > now ? timestamp : now).ToUniversalTime();
 
     internal PickupTransition MarkReadyForPickup(DateTimeOffset now)
     {
@@ -95,7 +140,7 @@ public sealed class Order
             return PickupTransition.PaymentRequired;
         }
 
-        ReadyAtUtc = now.ToUniversalTime();
+        ReadyAtUtc = AtOrAfter(now, PreparingAtUtc ?? CreatedAtUtc);
         return PickupTransition.Applied;
     }
 
@@ -129,6 +174,11 @@ public sealed class Order
         CollectedAtUtc = (now < readyAt ? readyAt : now).ToUniversalTime();
         return PickupTransition.Applied;
     }
+
+    internal bool HasVerifiedReviewPurchase() =>
+        Payment is { Status: PaymentStatus.Paid } payment &&
+        HasConsistentPickupPayment(payment) &&
+        GetPickupStatus(IsPickupEnrolled, ReadyAtUtc, CollectedAtUtc) == PickupStatus.Collected;
 
     private bool HasConsistentPickupPayment(PaymentEntity payment) =>
         HasConsistentPickupPayment(PaymentMethod, Total, Currency, PaymentState,
@@ -168,6 +218,24 @@ public sealed class Order
 }
 
 internal sealed record OrderPickupSnapshot(string Address, string District, string? Instructions);
+
+internal enum FulfillmentProgress
+{
+    Unknown,
+    Received,
+    Preparing,
+    ReadyForCollection,
+    Collected
+}
+
+internal enum PreparationTransition
+{
+    Applied,
+    AlreadyApplied,
+    PickupHistoryUnknown,
+    PaymentRecordInconsistent,
+    InvalidFulfillmentTransition
+}
 
 internal enum PickupStatus
 {

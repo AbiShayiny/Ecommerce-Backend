@@ -5,6 +5,10 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
 {
     public interface IProductRepository
     {
+        IQueryable<ProductEntity> SupplierBiddingProducts(int supplierId, int[] eligibleCategoryIds);
+        IQueryable<ProductEntity> BiddingCatalogue(int[] eligibleCategoryIds);
+        IQueryable<int> MarketplaceSupplierIds(DateTimeOffset now);
+
         /// <summary>
         /// Saves the complete draft and its specifications atomically and returns the persisted aggregate
         /// with database-generated IDs. The shared unit of work determines the save and transaction boundary.
@@ -20,6 +24,7 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// </summary>
         Task<(IReadOnlyList<ProductSummaryResponse> Items, int TotalCount)> ListPublishedAsync(
             ProductListQuery query,
+            int[] eligibleCategoryIds,
             CancellationToken cancellationToken);
 
         /// <summary>
@@ -27,25 +32,30 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// </summary>
         Task<ProductDetailResponse?> GetPublishedDetailAsync(
             int productId,
+            int[] eligibleCategoryIds,
+            CancellationToken cancellationToken);
+
+        /// <summary>Returns product-to-category mappings for publicly visible reference products.</summary>
+        Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
+            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Returns only the database-owned storage key for one Approved image attached to a
+        /// Product that satisfies the public catalogue visibility predicate.
+        /// </summary>
+        Task<string?> GetPublicImageStorageKeyAsync(
+            int productId,
+            int imageId,
+            int[] eligibleCategoryIds,
             CancellationToken cancellationToken);
 
         /// <summary>
-        /// Returns a draft scoped by Product ID, verified Supplier ID, Draft status, and approved Supplier eligibility.
-        /// Returns null for a missing or inaccessible draft, including drafts owned by another supplier.
+        /// Returns the database-owned key for an image attached to the specified Product,
+        /// without applying public catalogue or image moderation visibility rules.
         /// </summary>
-        Task<ProductDetailResponse?> GetOwnedDraftDetailAsync(
+        Task<string?> GetAdminImageStorageKeyAsync(
             int productId,
-            int supplierId,
-            CancellationToken cancellationToken);
-
-        /// <summary>
-        /// Returns a read-only, untracked Product aggregate with complete Specifications and Images
-        /// for the requested ID when its lifecycle is Published and its moderation status is Active.
-        /// Returns null for missing or ineligible products. Supplier and Category visibility checks
-        /// are deferred until their authoritative contracts are available.
-        /// </summary>
-        Task<ProductEntity?> GetPublicDetailProductAsync(
-            int productId,
+            int imageId,
             CancellationToken cancellationToken);
 
         /// <summary>
@@ -60,14 +70,12 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
             CancellationToken cancellationToken);
 
         /// <summary>
-        /// Returns the requested page of untracked Products with complete Specifications loaded.
-        /// Images are unnecessary for this response. Applies the verified Supplier ID and all
-        /// other filters in the database before counting and paging.
+        /// Counts and projects the requested Supplier's filtered scalar Product page in SQL.
         /// </summary>
         /// <remarks>
         /// Search matches Name or Description. CategoryId filters by category, and MinPrice
-        /// and MaxPrice apply independent inclusive bounds. Apply the lifecycle Status filter
-        /// only when supplied and include all moderation states, including Suspended.
+        /// and MaxPrice apply independent inclusive bounds. Publication and moderation filters
+        /// each apply only when provided.
         /// Availability filters StockQuantity using greater than zero for inStock, zero for
         /// outOfStock, and no stock filter for all. Apply CreatedFrom and CreatedTo independently
         /// to CreatedAt using the date boundaries and timezone agreed during persistence integration.
@@ -78,20 +86,21 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// <param name="supplierId">The Supplier ID obtained through verified authentication.</param>
         /// <param name="query">Validated supplier list filters and pagination.</param>
         /// <param name="cancellationToken">The cancellation token for the lookup.</param>
-        Task<(IReadOnlyList<ProductEntity> Items, int TotalCount)> ListOwnedProductsAsync(
+        Task<(IReadOnlyList<SupplierProductListItemResponse> Items, int TotalCount)> ListOwnedProductsAsync(
             int supplierId,
             SupplierProductListQuery query,
             CancellationToken cancellationToken);
 
+        /// <summary>Locks the Supplier's Product for a scalar write inside the caller's transaction.</summary>
+        Task<ProductEntity?> LockOwnedProductAsync(int productId, int supplierId, CancellationToken cancellationToken);
+
         /// <summary>
-        /// Returns a tracked Product entity with complete Specifications loaded for in-place updates
-        /// and row removal through EF relationship tracking. Returns null when missing or inaccessible.
+        /// Locks and returns the tracked Product and its Specifications and Images for a supplier update.
+        /// Returns null when the Product is missing or inaccessible.
         /// </summary>
         /// <remarks>
         /// Match both the Product ID and verified Supplier ID in the database query regardless of
-        /// lifecycle or moderation state. Preserve existing specification identities and foreign keys.
-        /// Images are unnecessary for this lookup. Scalar edits and specification replacements must
-        /// commit atomically under the shared persistence convention. The save contract is deferred.
+        /// lifecycle or moderation state. The caller must own the write transaction.
         /// </remarks>
         /// <param name="productId">The Product ID to look up.</param>
         /// <param name="supplierId">The Supplier ID obtained through verified authentication.</param>
@@ -137,6 +146,39 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         Task<ProductEntity?> GetOwnedProductForImageManagementAsync(
             int productId,
             int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>Reads only the state needed to reject ineligible uploads before file processing.</summary>
+        Task<ProductEntity?> GetOwnedProductImageUploadPreflightAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Locks the owned Product row using the catalogue write-lock protocol, then loads every image
+        /// state. The caller must hold a transaction and acquire account/Supplier locks first.
+        /// Every image mutation must use this order so count and display-order assignment serialize.
+        /// </summary>
+        Task<ProductEntity?> LockOwnedProductForImageUploadAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Locks the owned Product row using the same write-lock protocol as upload and deletion,
+        /// then loads the complete image collection for the reorder transaction.
+        /// </summary>
+        Task<ProductEntity?> LockOwnedProductForImageReorderingAsync(
+            int productId,
+            int supplierId,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Locks a Product row for an Admin Product Image moderation transaction, then loads its
+        /// complete image collection. Account, role, and session locks must be acquired first.
+        /// </summary>
+        Task<ProductEntity?> LockProductForImageModerationAsync(
+            int productId,
             CancellationToken cancellationToken);
 
         /// <summary>

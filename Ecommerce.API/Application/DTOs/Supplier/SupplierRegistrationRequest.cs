@@ -23,7 +23,7 @@ public sealed class SupplierRegistrationRequest
     public string MobileNumber { get; init; } = string.Empty;
 
     [Required]
-    [StringLength(128, MinimumLength = 15)]
+    [StringLength(Ecommerce_Backend.Domain.Constants.PasswordPolicy.MaximumLength, MinimumLength = Ecommerce_Backend.Domain.Constants.PasswordPolicy.MinimumLength)]
     public string Password { get; init; } = string.Empty;
 
     [Required]

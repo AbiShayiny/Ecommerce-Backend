@@ -16,10 +16,14 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             return approvedImages.Select(image => new PublicProductImageResponse
             {
                 Id = image.Id,
+                ImageUrl = GetPublicImageUrl(product.Id, image.Id),
                 DisplayOrder = image.DisplayOrder,
                 IsCoverImage = ReferenceEquals(image, cover)
             }).ToArray();
         }
+
+        public static string GetPublicImageUrl(int productId, int imageId) =>
+            $"/api/products/{productId}/images/{imageId}";
 
         public static IReadOnlyList<SupplierProductImageResponse> MapSupplierImages(ProductEntity product)
         {

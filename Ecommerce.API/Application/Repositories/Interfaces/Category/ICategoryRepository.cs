@@ -9,4 +9,7 @@ public interface ICategoryRepository
     Task<IDbContextTransaction> BeginHierarchyWriteAsync(CancellationToken cancellationToken);
     void Add(CategoryEntity category);
     Task SaveAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<int>> GetEligibleSubcategoryIdsAsync(
+        IReadOnlyCollection<int> categoryIds, CancellationToken cancellationToken);
+    Task<bool> HasChildrenAsync(int categoryId, CancellationToken cancellationToken);
 }

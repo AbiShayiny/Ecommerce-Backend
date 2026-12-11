@@ -1,7 +1,9 @@
 using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Application.Validators.Auth;
 using Ecommerce_Backend.Domain.Constants;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -18,14 +20,131 @@ public sealed class AuthController(
     internal const string GoogleChallengeRateLimitPolicy = "GoogleChallenge";
     internal const string GoogleSignInRateLimitPolicy = "GoogleSignIn";
     internal const string PasswordLoginRateLimitPolicy = "PasswordLogin";
+    internal const string PasswordResetRateLimitPolicy = "PasswordReset";
+    internal const string PasswordResetConfirmRateLimitPolicy = "PasswordResetConfirm";
     internal const string RefreshTokenRateLimitPolicy = "RefreshToken";
     internal const string LogoutRateLimitPolicy = "Logout";
     internal const string GoogleChallengeCookieName = "__Host-google-challenge";
     private const string AllowedOriginKey = "GoogleAuth:AllowedOrigin";
-    private const string AuthSessionAllowedOriginKey = "AuthSession:AllowedOrigin";
-    private const string CsrfHeaderName = "X-CSRF-Protection";
-    private const string RefreshCookieName = "__Host-refresh";
+    private const string RefreshCookieName = AuthSessionHttpPolicy.RefreshCookieName;
 
+    [AllowAnonymous]
+    [HttpPost("password-reset")]
+    [EnableRateLimiting(PasswordResetRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType<PasswordResetResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<PasswordResetResponse>> RequestPasswordReset(
+        [FromBody] PasswordResetRequest request,
+        [FromServices] IValidator<PasswordResetRequest> validator,
+        [FromServices] IPasswordResetRequestService passwordResetRequestService,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        var validation = await validator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(new ValidationProblemDetails(ModelState)
+            {
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+
+        try
+        {
+            await passwordResetRequestService.RequestAsync(request.Email!, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogWarning(
+                "Password reset request failed unexpectedly; sensitive details omitted. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+        }
+
+        return Ok(PasswordResetResponse.Generic());
+    }
+
+    [AllowAnonymous]
+    [HttpPost("password-reset/confirm")]
+    [EnableRateLimiting(PasswordResetConfirmRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType<PasswordResetConfirmResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<PasswordResetConfirmResponse>> ConfirmPasswordReset(
+        [FromBody] PasswordResetConfirmRequest request,
+        [FromServices] IValidator<PasswordResetConfirmRequest> validator,
+        [FromServices] IPasswordResetConfirmationService passwordResetConfirmationService,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        var validation = await validator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(new ValidationProblemDetails(ModelState)
+            {
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+
+        try
+        {
+            var result = await passwordResetConfirmationService.ConfirmAsync(
+                request.Email!, request.Token!, request.NewPassword!, cancellationToken);
+
+            return result.Status switch
+            {
+                PasswordResetConfirmationStatus.Succeeded => Ok(PasswordResetConfirmResponse.Success()),
+                PasswordResetConfirmationStatus.InvalidReset => Problem(
+                    title: "The password reset link is invalid or expired.",
+                    statusCode: StatusCodes.Status400BadRequest),
+                PasswordResetConfirmationStatus.PasswordRejected => Problem(
+                    title: "The new password does not meet the password requirements.",
+                    statusCode: StatusCodes.Status400BadRequest),
+                _ => throw new InvalidOperationException("Unexpected password reset confirmation result.")
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Password reset confirmation failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+
+            return Problem(
+                title: "Unable to complete password reset.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    /// <summary>Signs in an eligible Admin, Supplier, or password-bearing Buyer.</summary>
     [AllowAnonymous]
     [HttpPost("login")]
     [EnableRateLimiting(PasswordLoginRateLimitPolicy)]
@@ -247,14 +366,14 @@ public sealed class AuthController(
             BuyerRegistrationStatus.DuplicateEmail => Problem(
                 title: "A user with this email address already exists.",
                 statusCode: StatusCodes.Status409Conflict),
-            BuyerRegistrationStatus.InvalidRequest => InvalidBuyerRegistrationProblem()
+            BuyerRegistrationStatus.InvalidRequest => InvalidBuyerRegistrationProblem(),
+            _ => throw new InvalidOperationException("Buyer registration returned an unexpected status.")
         };
     }
 
     private void WriteRefreshCookie(string refreshCredential, DateTimeOffset expiresAtUtc)
     {
-        Response.Cookies.Append(
-            RefreshCookieName, refreshCredential, CreateRefreshCookieOptions(expiresAtUtc));
+        AuthSessionHttpPolicy.WriteRefreshCookie(Response, refreshCredential, expiresAtUtc);
     }
 
     private ActionResult<RegistrationResponse> InvalidBuyerRegistrationProblem()
@@ -267,21 +386,9 @@ public sealed class AuthController(
     }
 
     private static CookieOptions CreateRefreshCookieOptions(DateTimeOffset? expiresAtUtc = null) =>
-        new()
-        {
-            Secure = true,
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            Path = "/",
-            Expires = expiresAtUtc
-        };
+        AuthSessionHttpPolicy.CreateRefreshCookieOptions(expiresAtUtc);
 
-    private bool IsTrustedSessionRequest()
-    {
-        var csrf = Request.Headers[CsrfHeaderName];
-        return csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
-            HasAllowedOrigin(AuthSessionAllowedOriginKey);
-    }
+    private bool IsTrustedSessionRequest() => AuthSessionHttpPolicy.IsTrustedRequest(Request, configuration);
 
     private bool HasAllowedOrigin(string configurationKey)
     {

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Ecommerce_Backend.Application.DTOs.Notification;
 using Ecommerce_Backend.Application.Services.Interfaces.Notification;
+using Ecommerce_Backend.Domain.Entities.Notification;
 using Ecommerce_Backend.Infrastructure.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
@@ -18,6 +19,8 @@ public sealed class NotificationQueryService(
     {
         var protector = dataProtectionProvider.CreateProtector(
             "Bidlify.Notifications.Cursor.v1", recipientUserId.ToString("D"), query.Read);
+        if (query.BiddingOnly)
+            protector = protector.CreateProtector("bidding");
         if (!TryReadCursor(protector, query.Cursor, out var cursor))
         {
             return null;
@@ -25,6 +28,9 @@ public sealed class NotificationQueryService(
 
         var inbox = dbContext.Notifications.AsNoTracking()
             .Where(notification => notification.RecipientUserId == recipientUserId);
+        if (query.BiddingOnly)
+            inbox = inbox.Where(notification => notification.NotificationType == NotificationType.BiddingUpdate ||
+                notification.EventKey.StartsWith("bidding-order:"));
         var page = query.Read switch
         {
             "read" => inbox.Where(notification => notification.IsRead),
