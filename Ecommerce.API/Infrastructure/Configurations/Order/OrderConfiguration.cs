@@ -22,12 +22,6 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<OrderEntity>
                 OR ([PickupCollectionAddress] IS NULL AND [PickupCollectionDistrict] IS NULL
                     AND [PickupCollectionInstructions] IS NULL AND [ReadyAtUtc] IS NULL)
                 """);
-            table.HasCheckConstraint("CK_Orders_FulfillmentTimestamps", """
-                ([PreparingAtUtc] IS NULL OR ([IsPickupEnrolled] = 1
-                    AND ([CreatedAtUtc] IS NULL OR [PreparingAtUtc] >= [CreatedAtUtc])
-                    AND ([ReadyAtUtc] IS NULL OR [ReadyAtUtc] >= [PreparingAtUtc])))
-                AND ([CreatedAtUtc] IS NULL OR [ReadyAtUtc] IS NULL OR [ReadyAtUtc] >= [CreatedAtUtc])
-                """);
             table.HasCheckConstraint("CK_Orders_PickupTimestamps",
                 "[CollectedAtUtc] IS NULL OR ([ReadyAtUtc] IS NOT NULL AND [CollectedAtUtc] >= [ReadyAtUtc])");
         });
@@ -39,8 +33,6 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<OrderEntity>
         builder.Property(order => order.PickupCollectionAddress).HasMaxLength(500);
         builder.Property(order => order.PickupCollectionDistrict).HasMaxLength(100);
         builder.Property(order => order.PickupCollectionInstructions).HasMaxLength(1000);
-        builder.Property(order => order.CreatedAtUtc).HasPrecision(7);
-        builder.Property(order => order.PreparingAtUtc).HasPrecision(7);
         builder.Property(order => order.ReadyAtUtc).HasPrecision(7);
         builder.Property(order => order.CollectedAtUtc).HasPrecision(7);
         builder.HasIndex(order => new { order.BuyerUserId, order.CheckoutKey, order.SupplierId })

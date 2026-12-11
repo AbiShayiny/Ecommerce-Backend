@@ -19,7 +19,7 @@ public sealed class RegisterBuyerRequest
     public string MobileNumber { get; init; } = string.Empty;
 
     [Required]
-    [StringLength(Ecommerce_Backend.Domain.Constants.PasswordPolicy.MaximumLength, MinimumLength = Ecommerce_Backend.Domain.Constants.PasswordPolicy.MinimumLength)]
+    [StringLength(128, MinimumLength = 15)]
     public string Password { get; init; } = string.Empty;
 
     [Required]

@@ -5,14 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Ecommerce_Backend</RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Ecommerce.Backend.Supplier.Tests\bin\**;Ecommerce.Backend.Supplier.Tests\obj\**;Ecommerce.Backend.Supplier.IntegrationTests\bin\**;Ecommerce.Backend.Supplier.IntegrationTests\obj\**</DefaultItemExcludes>
     <UserSecretsId>e2efb12d-d808-4204-bb8a-f0afe31902c1</UserSecretsId>
   </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Remove="Ecommerce.Backend.Supplier.Tests\**\*.cs;Ecommerce.Backend.Supplier.IntegrationTests\**\*.cs" />
-    <InternalsVisibleTo Include="Ecommerce.Backend.Supplier.Tests" />
-  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="FluentValidation.AspNetCore" Version="11.0.0" />
@@ -30,7 +24,6 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
-    <PackageReference Include="SkiaSharp" Version="4.158.0" />
   </ItemGroup>
 
   <ItemGroup>

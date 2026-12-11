@@ -11,11 +11,11 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
     {
         builder.ToTable("Notifications", "dbo", table =>
         {
-            table.HasCheckConstraint("CK_Notifications_NotificationType", "[NotificationType] BETWEEN 1 AND 9");
+            table.HasCheckConstraint("CK_Notifications_NotificationType", "[NotificationType] BETWEEN 1 AND 8");
             table.HasCheckConstraint("CK_Notifications_ReadState",
                 "([IsRead] = 0 AND [ReadAtUtc] IS NULL) OR ([IsRead] = 1 AND [ReadAtUtc] IS NOT NULL AND [ReadAtUtc] >= [CreatedAtUtc])");
             table.HasCheckConstraint("CK_Notifications_RelatedEntity",
-                "([RelatedEntityType] IS NULL AND [RelatedEntityId] IS NULL) OR ([RelatedEntityType] IS NOT NULL AND [RelatedEntityType] BETWEEN 1 AND 4 AND [RelatedEntityId] IS NOT NULL)");
+                "([RelatedEntityType] IS NULL AND [RelatedEntityId] IS NULL) OR ([RelatedEntityType] IS NOT NULL AND [RelatedEntityType] BETWEEN 1 AND 3 AND [RelatedEntityId] IS NOT NULL)");
         });
 
         builder.HasKey(notification => notification.Id);

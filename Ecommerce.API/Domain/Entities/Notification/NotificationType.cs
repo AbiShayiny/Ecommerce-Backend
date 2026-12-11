@@ -10,6 +10,5 @@ public enum NotificationType : short
     SupplierApproved = 5,
     SupplierRejected = 6,
     ProductSuspended = 7,
-    ProductReinstated = 8,
-    BiddingUpdate = 9
+    ProductReinstated = 8
 }
