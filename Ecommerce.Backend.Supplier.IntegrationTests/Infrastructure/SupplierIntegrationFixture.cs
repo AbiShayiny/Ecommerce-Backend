@@ -77,6 +77,9 @@ private readonly Guid _ownerToken = Guid.NewGuid();
     // Test-only configuration; the production origin policy is unchanged.
     public string FrontendOrigin { get; set; } = "https://integration.test";
     public bool UseDisabledSmtp { get; set; }
+    public bool EnableSyntheticPaymentReceiptLookup { get; set; }
+    public bool EnableSyntheticAssistantReceiptLookup { get; set; }
+    public bool EnableSyntheticDurablePaymentRecovery { get; set; }
     public string StorageRoot => _storageRoot;
     public string ProductImageStorageRoot => _productImageStorageRoot;
     public int RegistrationCategoryId { get; private set; }
@@ -106,6 +109,10 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         {
             await CreateAndVerifyDatabaseAsync();
             await ApplyExpectedMigrationsAsync();
+            if (EnableSyntheticDurablePaymentRecovery)
+            {
+                await EnsureSyntheticRecoverySchemaAsync();
+            }
             await SeedRegistrationCategoryAsync();
             CreatePrivateStorageRoot();
             CreatePrivateProductImageStorageRoot();
@@ -115,7 +122,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
                 _productImageMalwareScanner, _commandInterceptor, _productImageCommitInterceptor,
                 _productImageVerificationInterceptor,
                 _reviewConcurrencyInterceptor, _supplierProfileConcurrencyInterceptor,
-                _adminProfileConcurrencyInterceptor, _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender, FrontendOrigin, UseDisabledSmtp);
+                _adminProfileConcurrencyInterceptor, _reapplicationReviewConcurrencyInterceptor, _passwordResetEmailSender, FrontendOrigin, UseDisabledSmtp, EnableSyntheticPaymentReceiptLookup, EnableSyntheticAssistantReceiptLookup, EnableSyntheticDurablePaymentRecovery);
             using (_factory.OverrideProcessEnvironmentForStartup())
             {
                 _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -525,6 +532,20 @@ private readonly Guid _ownerToken = Guid.NewGuid();
             throw new InvalidOperationException(
                 $"Unexpected migrations applied to disposable database '{_databaseName}'.");
         }
+    }
+
+    private async Task EnsureSyntheticRecoverySchemaAsync()
+    {
+        var connectionString = GetTestConnectionString();
+        VerifyTestConnectionString(connectionString, _databaseName);
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await VerifyConnectedDatabaseAsync(connection, _databaseName);
+            await VerifyOwnershipMarkerAsync(connection);
+        }
+
+        await SyntheticRecoveryDbContext.EnsureFixtureSchemaAsync(connectionString);
     }
 
     private async Task SeedRegistrationCategoryAsync()
@@ -972,7 +993,7 @@ private readonly Guid _ownerToken = Guid.NewGuid();
         IntegrationSupplierProfileConcurrencyInterceptor supplierProfileConcurrencyInterceptor,
         IntegrationAdminProfileConcurrencyInterceptor adminProfileConcurrencyInterceptor,
         IntegrationSupplierReapplicationReviewConcurrencyInterceptor reapplicationReviewConcurrencyInterceptor,
-        FakePasswordResetEmailSender passwordResetEmailSender, string frontendOrigin, bool useDisabledSmtp) : WebApplicationFactory<Program>
+        FakePasswordResetEmailSender passwordResetEmailSender, string frontendOrigin, bool useDisabledSmtp, bool enableSyntheticPaymentReceiptLookup, bool enableSyntheticAssistantReceiptLookup, bool enableSyntheticDurablePaymentRecovery) : WebApplicationFactory<Program>
     {
         private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal)
         {
@@ -1022,6 +1043,13 @@ private readonly Guid _ownerToken = Guid.NewGuid();
 
             builder.ConfigureTestServices(services =>
             {
+                if (enableSyntheticPaymentReceiptLookup || enableSyntheticAssistantReceiptLookup || enableSyntheticDurablePaymentRecovery)
+                {
+                    if (enableSyntheticPaymentReceiptLookup) services.AddSingleton<SyntheticPaymentReferenceReceiptStore>();
+                    if (enableSyntheticAssistantReceiptLookup) services.AddSingleton<SyntheticAssistantReceiptStore>();
+                    if (enableSyntheticDurablePaymentRecovery) services.AddDbContext<SyntheticRecoveryDbContext>(options => options.UseSqlServer(connectionString));
+                    services.AddControllers().AddApplicationPart(typeof(SyntheticPaymentReferenceReceiptsController).Assembly);
+                }
                 services.RemoveAll<IHostedService>();
                 services.RemoveAll<ISupplierDocumentMalwareScanner>();
                 services.AddSingleton<ISupplierDocumentMalwareScanner, SyntheticCleanScanner>();
