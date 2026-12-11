@@ -25,6 +25,7 @@ public sealed class ProviderCrossLayerAcceptanceTests
         var fixture=new SupplierIntegrationFixture(); WebApplication? bridge=null;
         try
         {
+            fixture.EnableSyntheticDurablePaymentRecovery = true;
             await fixture.InitializeAsync();
             var buyer=await fixture.CreateUserAsync(UserRoles.Buyer);
             var priorToken=fixture.IssueToken(buyer.UserId,UserRoles.Buyer);
@@ -65,11 +66,30 @@ public sealed class ProviderCrossLayerAcceptanceTests
                     await context.Response.WriteAsJsonAsync(new { token });return;
                 }
                 var path=context.Request.Path.Value ?? "";
-                if(context.Request.Method=="GET" && (path==$"/api/assistant/conversations/{conversation:D}" ||
-                    path==$"/api/orders/{paymentOrder:D}" || path==$"/api/supplier/orders/{paymentOrder:D}" || path==$"/api/supplier/orders/{collectionOrder:D}")) {
-                    using var read=new HttpRequestMessage(HttpMethod.Get,context.Request.Path+context.Request.QueryString);
-                    if(context.Request.Headers.TryGetValue("Authorization",out var authorization))read.Headers.TryAddWithoutValidation("Authorization",authorization.ToArray());
-                    using var result=await fixture.Client.SendAsync(read,context.RequestAborted);
+                var ownedOrderRead = context.Request.Method=="GET" && (path==$"/api/assistant/conversations/{conversation:D}" ||
+                    path==$"/api/orders/{paymentOrder:D}" || path==$"/api/supplier/orders/{paymentOrder:D}" || path==$"/api/supplier/orders/{collectionOrder:D}");
+                var durablePaymentRoute =
+                    path.StartsWith($"/__synthetic/api/orders/{paymentOrder:D}/payment/durable-reference-operations", StringComparison.Ordinal) ||
+                    path.StartsWith($"/__synthetic/api/supplier/orders/{paymentOrder:D}/payment/durable-acknowledgement-operations", StringComparison.Ordinal) ||
+                    path.StartsWith($"/__synthetic/api/supplier/orders/{collectionOrder:D}/pickup/durable-collection-operations", StringComparison.Ordinal);
+                var durableAssistantRoute =
+                    path.StartsWith($"/__synthetic/api/assistant/conversations/{conversation:D}/durable-operations", StringComparison.Ordinal);
+                if (ownedOrderRead || (durablePaymentRoute || durableAssistantRoute) && context.Request.Method is "GET" or "PUT")
+                {
+                    using var upstreamRequest = new HttpRequestMessage(new HttpMethod(context.Request.Method), context.Request.Path+context.Request.QueryString);
+                    foreach (var header in context.Request.Headers)
+                        if (!header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase) &&
+                            !header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) &&
+                            !header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) &&
+                            !header.Key.Equals("X-Synthetic-Bridge", StringComparison.OrdinalIgnoreCase))
+                            upstreamRequest.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray());
+                    if (context.Request.Method is not ("GET" or "HEAD"))
+                    {
+                        upstreamRequest.Content = new StreamContent(context.Request.Body);
+                        if (!string.IsNullOrWhiteSpace(context.Request.ContentType))
+                            upstreamRequest.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(context.Request.ContentType);
+                    }
+                    using var result=await fixture.Client.SendAsync(upstreamRequest,context.RequestAborted);
                     context.Response.StatusCode=(int)result.StatusCode;context.Response.ContentType=result.Content.Headers.ContentType?.ToString();
                     await result.Content.CopyToAsync(context.Response.Body,context.RequestAborted);return;
                 }
