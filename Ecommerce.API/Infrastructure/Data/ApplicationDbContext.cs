@@ -7,6 +7,7 @@ using Ecommerce_Backend.Domain.Entities.Identity;
 using Ecommerce_Backend.Domain.Entities.Product;
 using Ecommerce_Backend.Domain.Entities.Review;
 using Ecommerce_Backend.Domain.Entities.Supplier;
+using Ecommerce_Backend.Domain.Entities.Promotion;
 using Ecommerce_Backend.Infrastructure.Configurations.Buyer;
 using Ecommerce_Backend.Infrastructure.Configurations.Cart;
 using Ecommerce_Backend.Infrastructure.Configurations.Category;
@@ -38,6 +39,7 @@ public sealed class ApplicationDbContext
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AuthRefreshToken> AuthRefreshTokens => Set<AuthRefreshToken>();
     public DbSet<Buyer> Buyers => Set<Buyer>();
+    public DbSet<SavedProduct> SavedProducts => Set<SavedProduct>();
     public DbSet<ReverseBiddingSettingsVersion> ReverseBiddingSettingsVersions => Set<ReverseBiddingSettingsVersion>();
     public DbSet<BiddingRequest> BiddingRequests => Set<BiddingRequest>();
     public DbSet<BiddingExtension> BiddingExtensions => Set<BiddingExtension>();
@@ -62,6 +64,7 @@ public sealed class ApplicationDbContext
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<NotificationEntity> Notifications => Set<NotificationEntity>();
+    public DbSet<SponsoredPromotion> SponsoredPromotions => Set<SponsoredPromotion>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

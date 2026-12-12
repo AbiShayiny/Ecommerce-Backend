@@ -59,6 +59,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             var persistedFields = new CreateProductRequest
             {
                 Name = product.Name,
+                Brand = product.Brand,
                 Description = product.Description,
                 CategoryId = product.CategoryId,
                 Price = product.Price,

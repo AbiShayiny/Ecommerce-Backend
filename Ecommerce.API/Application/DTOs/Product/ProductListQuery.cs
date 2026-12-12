@@ -14,6 +14,8 @@ namespace Ecommerce_Backend.Application.DTOs.Product
         public int? CategoryId { get; set; }
         public decimal? MinPrice { get; set; }
         public decimal? MaxPrice { get; set; }
+        public string? Brand { get; set; }
+        public decimal? MinimumRating { get; set; }
 
         /// <summary>
         /// Search text for future matching against product names and descriptions.

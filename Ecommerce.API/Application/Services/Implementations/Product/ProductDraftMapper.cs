@@ -22,6 +22,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             {
                 SupplierId = supplierId,
                 Name = request.Name.Trim(),
+                Brand = string.IsNullOrWhiteSpace(request.Brand) ? null : request.Brand.Trim(),
                 Description = request.Description.Trim(),
                 CategoryId = request.CategoryId,
                 Price = request.Price,

@@ -120,7 +120,7 @@ public sealed class ProductsController(
         [FromQuery] ProductListQuery query, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        foreach (var field in new[] { "page", "pageSize", "search", "categoryId", "minPrice", "maxPrice", "sort" })
+        foreach (var field in new[] { "page", "pageSize", "search", "categoryId", "minPrice", "maxPrice", "brand", "minimumRating", "sort" })
         {
             if (Request.Query.TryGetValue(field, out var values) &&
                 (values.Count != 1 || (field != "search" && string.IsNullOrWhiteSpace(values[0]))))

@@ -7,6 +7,7 @@ namespace Ecommerce_Backend.Application.DTOs.Product
     public sealed class CreateProductRequest
     {
         public required string Name { get; init; }
+        public string? Brand { get; init; }
         public required string Description { get; init; }
         public required int CategoryId { get; init; }
         public required decimal Price { get; init; }
