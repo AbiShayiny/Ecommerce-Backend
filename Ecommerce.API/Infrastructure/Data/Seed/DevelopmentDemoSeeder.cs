@@ -313,6 +313,9 @@ public sealed class DevelopmentDemoSeeder(
     {
         await EnsureImageFixtureAsync(imageKey, cancellationToken);
         var expectedDescription = $"{DemoTag} {description}";
+        var expectedBrand = name.Contains("LankaTech", StringComparison.Ordinal)
+            ? "LankaTech"
+            : "Island Digital";
         var product = await dbContext.Set<ProductEntity>()
             .Include(candidate => candidate.Images)
             .Include(candidate => candidate.Specifications)
@@ -323,6 +326,12 @@ public sealed class DevelopmentDemoSeeder(
             if (product.CategoryId != categoryId || product.Description != expectedDescription || product.Price != price ||
                 product.StockQuantity != stock || !product.Description.Contains(DemoTag, StringComparison.Ordinal))
                 throw new InvalidOperationException($"The demo Product '{name}' does not match the seed plan.");
+
+            if (product.Brand != expectedBrand)
+            {
+                product.Brand = expectedBrand;
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
 
             var legacyImageKey = imageKey switch
             {
@@ -365,6 +374,7 @@ public sealed class DevelopmentDemoSeeder(
             SupplierId = supplierId,
             CategoryId = categoryId,
             Name = name,
+            Brand = expectedBrand,
             Description = expectedDescription,
             Price = price,
             StockQuantity = stock,

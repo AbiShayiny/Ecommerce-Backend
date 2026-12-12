@@ -72,6 +72,8 @@ using Ecommerce_Backend.Application.Services.Implementations.Category;
 using Ecommerce_Backend.Application.Services.Interfaces.Admin;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
+using Ecommerce_Backend.Application.Services.Implementations.Promotion;
+using Ecommerce_Backend.Application.Services.Interfaces.Promotion;
 using Ecommerce_Backend.Application.Services.Interfaces.Chatbot;
 using Ecommerce_Backend.Application.Services.Interfaces.Notification;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
@@ -288,8 +290,14 @@ namespace Ecommerce_Backend
         }
 
         internal static WebApplication BuildApplication(
-            string[] args, bool seedRoles, bool resetAdminPassword = false,
-            bool seedDevelopmentDemo = false)
+            string[] args, bool seedRoles, bool resetAdminPassword = false) =>
+            BuildApplicationCore(args, seedRoles, resetAdminPassword, seedDevelopmentDemo: false);
+
+        private static WebApplication BuildDevelopmentDemoApplication(string[] args) =>
+            BuildApplicationCore(args, seedRoles: true, resetAdminPassword: false, seedDevelopmentDemo: true);
+
+        private static WebApplication BuildApplicationCore(
+            string[] args, bool seedRoles, bool resetAdminPassword, bool seedDevelopmentDemo)
         {
             var builder = WebApplication.CreateBuilder(args);
 
@@ -481,11 +489,14 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
                 builder.Services.AddScoped<IBuyerRegistrationService, BuyerRegistrationService>();
                 builder.Services.AddScoped<IBuyerProfileService, BuyerProfileService>();
+                builder.Services.AddScoped<ISavedProductService, SavedProductService>();
+                builder.Services.AddScoped<ISponsoredPromotionService, SponsoredPromotionService>();
                 builder.Services.AddScoped<IAssistantConversationRepository, AssistantConversationRepository>();
                 builder.Services.AddScoped<IAssistantConversationService, AssistantConversationService>();
                 builder.Services.AddScoped<IAssistantMessageRepository, AssistantMessageRepository>();
                 builder.Services.AddScoped<IAssistantMessageService, AssistantMessageService>();
                 builder.Services.AddScoped<IAssistantCatalogueService, AssistantCatalogueService>();
+                builder.Services.AddScoped<IAssistantRecommendationService, AssistantRecommendationService>();
                 builder.Services.AddOptions<GeminiCompatibleAssistantAiProviderOptions>()
                     .Bind(builder.Configuration.GetSection(
                         GeminiCompatibleAssistantAiProviderOptions.SectionName))
@@ -1675,7 +1686,7 @@ JwtPayload CreatePayload() => new()
 
             try
             {
-                await using var app = BuildApplication([], seedRoles: true, seedDevelopmentDemo: true);
+                await using var app = BuildDevelopmentDemoApplication([]);
                 await using var scope = app.Services.CreateAsyncScope();
                 var seeder = scope.ServiceProvider.GetRequiredService<DevelopmentDemoSeeder>();
                 var summary = await seeder.SeedAsync(cancellation.Token);

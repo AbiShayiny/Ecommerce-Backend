@@ -28,6 +28,13 @@ namespace Ecommerce_Backend.Application.Validators.Product
                 .When(query => query.MinPrice.HasValue && query.MaxPrice.HasValue);
 
             RuleFor(query => query.Search).MaximumLength(100);
+            RuleFor(query => query.Brand).MaximumLength(100)
+                .Must(value => value is null || !string.IsNullOrWhiteSpace(value))
+                .WithMessage("Brand must not be empty when supplied.");
+            RuleFor(query => query.MinimumRating)
+                .InclusiveBetween(1m, 5m)
+                .When(query => query.MinimumRating.HasValue)
+                .WithMessage("Minimum rating must be between 1 and 5.");
             RuleFor(query => query.Sort)
                 .Must(sort => AllowedSorts.Contains(sort))
                 .WithMessage("Sort must be newest, priceAsc, priceDesc, or nameAsc.");

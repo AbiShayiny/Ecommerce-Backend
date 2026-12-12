@@ -68,6 +68,18 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 products = products.Where(product => product.Price <= maxPrice);
             }
 
+            if (query.Brand is { } brand)
+            {
+                products = products.Where(product => product.Brand == brand);
+            }
+
+            if (query.MinimumRating is { } minimumRating)
+            {
+                products = products.Where(product =>
+                    _dbContext.Reviews.Where(review => review.ProductId == product.Id)
+                        .Select(review => (double?)review.Rating).Average() >= (double)minimumRating);
+            }
+
             var totalCount = await products.CountAsync(cancellationToken);
             var offset = ((long)query.Page - 1) * query.PageSize;
             if (offset >= totalCount)
@@ -91,6 +103,7 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 {
                     Id = product.Id,
                     Name = product.Name,
+                    Brand = product.Brand,
                     CategoryId = product.CategoryId,
                     Price = product.Price,
                     IsInStock = product.StockQuantity > 0,
@@ -102,7 +115,10 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                         .ThenBy(image => image.DisplayOrder)
                         .ThenBy(image => image.Id)
                         .Select(image => "/api/products/" + product.Id + "/images/" + image.Id)
-                        .FirstOrDefault()
+                        .FirstOrDefault(),
+                    AverageRating = _dbContext.Reviews.Where(review => review.ProductId == product.Id)
+                        .Select(review => (double?)review.Rating).Average(),
+                    ReviewCount = _dbContext.Reviews.Count(review => review.ProductId == product.Id)
                 })
                 .ToListAsync(cancellationToken);
 
@@ -122,7 +138,8 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
             return PublicProductDetailMapper.Project(
                     PubliclyVisibleProducts(eligibleCategoryIds).Where(product => product.Id == productId),
                     _dbContext.Suppliers,
-                    _dbContext.Set<CategoryEntity>())
+                    _dbContext.Set<CategoryEntity>(),
+                    _dbContext.Reviews)
                 .AsSingleQuery()
                 .SingleOrDefaultAsync(cancellationToken);
         }

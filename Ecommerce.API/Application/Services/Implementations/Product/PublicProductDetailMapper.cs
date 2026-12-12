@@ -1,5 +1,6 @@
 using Ecommerce_Backend.Application.DTOs.Product;
 using Ecommerce_Backend.Domain.Enums.Product;
+using ReviewEntity = Ecommerce_Backend.Domain.Entities.Review.Review;
 using CategoryEntity = Ecommerce_Backend.Domain.Entities.Category.Category;
 using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
 using SupplierEntity = Ecommerce_Backend.Domain.Entities.Supplier.Supplier;
@@ -9,7 +10,8 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
     public static class PublicProductDetailMapper
     {
         public static IQueryable<ProductDetailResponse> Project(
-            IQueryable<ProductEntity> products, IQueryable<SupplierEntity> suppliers, IQueryable<CategoryEntity> categories) =>
+            IQueryable<ProductEntity> products, IQueryable<SupplierEntity> suppliers,
+            IQueryable<CategoryEntity> categories, IQueryable<ReviewEntity> productReviews) =>
             from product in products
             join supplier in suppliers on product.SupplierId equals supplier.Id
             join category in categories on product.CategoryId equals category.Id
@@ -21,6 +23,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             {
                 Id = product.Id,
                 Name = product.Name,
+                Brand = product.Brand,
                 Description = product.Description,
                 CategoryId = product.CategoryId,
                 Category = new ProductCategorySummary(category.Id, category.Code, category.Name),
@@ -38,7 +41,10 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
                         Id = image.Id,
                         DisplayOrder = image.DisplayOrder,
                         IsCoverImage = image.Id == coverId
-                    }).ToArray()
+                    }).ToArray(),
+                AverageRating = productReviews.Where(review => review.ProductId == product.Id)
+                    .Select(review => (double?)review.Rating).Average(),
+                ReviewCount = productReviews.Count(review => review.ProductId == product.Id)
             };
 
         public static ProductDetailResponse AddPublicImageUrls(ProductDetailResponse product)
@@ -49,6 +55,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             {
                 Id = product.Id,
                 Name = product.Name,
+                Brand = product.Brand,
                 Description = product.Description,
                 CategoryId = product.CategoryId,
                 Category = product.Category,
@@ -64,7 +71,9 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
                     ImageUrl = ProductImageMapper.GetPublicImageUrl(product.Id, image.Id),
                     DisplayOrder = image.DisplayOrder,
                     IsCoverImage = image.IsCoverImage
-                }).ToArray()
+                }).ToArray(),
+                AverageRating = product.AverageRating,
+                ReviewCount = product.ReviewCount
             };
         }
     }

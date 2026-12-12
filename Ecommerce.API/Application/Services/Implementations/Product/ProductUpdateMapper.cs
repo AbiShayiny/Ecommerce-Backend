@@ -19,8 +19,10 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             }
 
             var name = request.Name.Trim();
+            var brand = string.IsNullOrWhiteSpace(request.Brand) ? null : request.Brand.Trim();
             var description = request.Description.Trim();
             var scalarsChanged = product.Name != name
+                || product.Brand != brand
                 || product.Description != description
                 || product.CategoryId != request.CategoryId
                 || product.Price != request.Price
@@ -37,6 +39,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             if (scalarsChanged)
             {
                 product.Name = name;
+                product.Brand = brand;
                 product.Description = description;
                 product.CategoryId = request.CategoryId;
                 product.Price = request.Price;
