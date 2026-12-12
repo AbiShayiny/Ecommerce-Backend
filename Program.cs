@@ -104,6 +104,7 @@ namespace Ecommerce_Backend
     public class Program
     {
         private const string SeedRolesCommand = "--seed-roles";
+        private const string SeedDevelopmentDemoCommand = "--seed-development-demo";
         private const string SeedAdminCommand = "--seed-admin";
         private const string ResetAdminPasswordCommand = "--reset-admin-password";
         private const string VerifyAdminPasswordCommand = "--verify-admin-password";
@@ -144,6 +145,18 @@ namespace Ecommerce_Backend
                 }
 
                 return await VerifyJwtAsync();
+            }
+
+            if (Array.IndexOf(args, SeedDevelopmentDemoCommand) >= 0)
+            {
+                if (args is not [SeedDevelopmentDemoCommand] || !IsDevelopmentInvocation())
+                {
+                    Console.Error.WriteLine(
+                        "Development demo seeding requires Development and --seed-development-demo as the sole argument.");
+                    return 2;
+                }
+
+                return await SeedDevelopmentDemoAsync();
             }
 
             var seedAdminIndex = Array.IndexOf(args, SeedAdminCommand);
@@ -275,7 +288,8 @@ namespace Ecommerce_Backend
         }
 
         internal static WebApplication BuildApplication(
-            string[] args, bool seedRoles, bool resetAdminPassword = false)
+            string[] args, bool seedRoles, bool resetAdminPassword = false,
+            bool seedDevelopmentDemo = false)
         {
             var builder = WebApplication.CreateBuilder(args);
 
@@ -339,6 +353,16 @@ namespace Ecommerce_Backend
             if (seedRoles)
             {
                 builder.Services.AddScoped<IdentityAdminSeeder>();
+            }
+
+            if (seedDevelopmentDemo)
+            {
+                builder.Services.AddOptions<SupplierIdentityDocumentStorageOptions>()
+                    .Bind(builder.Configuration.GetSection(SupplierIdentityDocumentStorageOptions.SectionName));
+                builder.Services.AddOptions<ProductImageStorageOptions>()
+                    .Bind(builder.Configuration.GetSection(ProductImageStorageOptions.SectionName));
+                builder.Services.AddScoped<IProductImageStorage, LocalProductImageStorage>();
+                builder.Services.AddScoped<DevelopmentDemoSeeder>();
             }
 
             // Provisioning hosts also validate and resolve the session dependencies.
@@ -1610,6 +1634,50 @@ JwtPayload CreatePayload() => new()
                 Console.Error.WriteLine(
                     "Identity role provisioning failed. Verify the target environment, "
                     + "Identity schema, and existing role names.");
+                return 1;
+            }
+            finally
+            {
+                Console.CancelKeyPress -= cancelHandler;
+            }
+        }
+
+        private static async Task<int> SeedDevelopmentDemoAsync()
+        {
+            using var cancellation = new CancellationTokenSource();
+
+            ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += cancelHandler;
+
+            try
+            {
+                await using var app = BuildApplication([], seedRoles: true, seedDevelopmentDemo: true);
+                await using var scope = app.Services.CreateAsyncScope();
+                var seeder = scope.ServiceProvider.GetRequiredService<DevelopmentDemoSeeder>();
+                var summary = await seeder.SeedAsync(cancellation.Token);
+
+                Console.WriteLine(
+                    $"Development demo data ensured: accounts={summary.Accounts}, buyers={summary.Buyers}, " +
+                    $"suppliers={summary.Suppliers}, categories={summary.Categories}, products={summary.Products}, " +
+                    $"images={summary.ProductImages}, biddingRequests={summary.BiddingRequests}, " +
+                    $"offers={summary.SupplierOffers}, orders={summary.Orders}, payments={summary.Payments}, reviews={summary.Reviews}, " +
+                    $"notifications={summary.Notifications}.");
+                return 0;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                Console.Error.WriteLine("Development demo seeding was canceled. Rerun to reconcile missing demo rows.");
+                return 130;
+            }
+            catch (Exception)
+            {
+                Console.Error.WriteLine(
+                    "Development demo seeding failed. No unrelated data was overwritten; verify the Development database and demo-key collisions.");
                 return 1;
             }
             finally
