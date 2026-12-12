@@ -9,5 +9,6 @@ namespace Ecommerce_Backend.Application.DTOs.Product
         public bool IsInStock { get; init; }
         public int WarrantyDurationMonths { get; init; }
         public DateTime CreatedAt { get; init; }
+        public string? ImageUrl { get; init; }
     }
 }

@@ -95,7 +95,14 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                     Price = product.Price,
                     IsInStock = product.StockQuantity > 0,
                     WarrantyDurationMonths = product.WarrantyDurationMonths,
-                    CreatedAt = DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc)
+                    CreatedAt = DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc),
+                    ImageUrl = product.Images
+                        .Where(image => image.ModerationStatus == ProductImageModerationStatus.Approved)
+                        .OrderByDescending(image => image.IsPrimary)
+                        .ThenBy(image => image.DisplayOrder)
+                        .ThenBy(image => image.Id)
+                        .Select(image => "/api/products/" + product.Id + "/images/" + image.Id)
+                        .FirstOrDefault()
                 })
                 .ToListAsync(cancellationToken);
 
