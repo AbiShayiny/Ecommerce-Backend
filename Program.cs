@@ -486,7 +486,26 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IAssistantMessageRepository, AssistantMessageRepository>();
                 builder.Services.AddScoped<IAssistantMessageService, AssistantMessageService>();
                 builder.Services.AddScoped<IAssistantCatalogueService, AssistantCatalogueService>();
-                builder.Services.AddSingleton<IAssistantAiProvider, UnconfiguredAssistantAiProvider>();
+                builder.Services.AddOptions<GeminiCompatibleAssistantAiProviderOptions>()
+                    .Bind(builder.Configuration.GetSection(
+                        GeminiCompatibleAssistantAiProviderOptions.SectionName))
+                    .Validate(options => !options.Enabled ||
+                        (options.TryGetEndpoint(out _) &&
+                         options.HasValidApiKey &&
+                         options.HasValidModel &&
+                         options.HasValidTimeout),
+                        "When Gemini is enabled, configure only the approved HTTPS endpoint, model, API key, and bounded timeout.")
+                    .ValidateOnStart();
+                builder.Services.AddSingleton<IAssistantAiProvider>(services =>
+                {
+                    var options = services
+                        .GetRequiredService<Microsoft.Extensions.Options.IOptions<GeminiCompatibleAssistantAiProviderOptions>>()
+                        .Value;
+
+                    return options.Enabled
+                        ? new GeminiCompatibleAssistantAiProvider(options)
+                        : new UnconfiguredAssistantAiProvider();
+                });
                 builder.Services.AddSingleton<IAssistantProviderConcurrencyGate, AssistantProviderConcurrencyGate>();
 
                 builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
