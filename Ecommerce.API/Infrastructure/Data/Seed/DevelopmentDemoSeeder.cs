@@ -474,32 +474,130 @@ public sealed class DevelopmentDemoSeeder(
 
     private static byte[] CreateDeterministicJpeg(string storageKey)
     {
-        var seed = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            $"BIDLIFY-DEVELOPMENT-DEMO-JPEG:{storageKey}"));
-        var background = new SKColor(seed[0], seed[1], seed[2]);
-        var accent = new SKColor(seed[3], seed[4], seed[5]);
-
         using var bitmap = new SKBitmap(
             DemoImageWidth, DemoImageHeight, SKColorType.Rgba8888, SKAlphaType.Opaque);
         using var canvas = new SKCanvas(bitmap);
-        canvas.Clear(background);
 
-        using var accentPaint = new SKPaint
+        var fixture = storageKey switch
         {
-            Color = accent,
-            IsAntialias = false,
-            Style = SKPaintStyle.Fill
+            SwiftBookImageKey => DemoImageFixture.OpenLaptop,
+            AncHeadphonesImageKey => DemoImageFixture.Headphones,
+            WorkMateImageKey => DemoImageFixture.ClosedLaptop,
+            _ => DemoImageFixture.GenericElectronics
         };
-        var stripeWidth = DemoImageWidth / 5;
-        for (var x = 0; x < DemoImageWidth; x += stripeWidth * 2)
+        DrawProductBackground(canvas, fixture);
+        switch (fixture)
         {
-            canvas.DrawRect(x, 0, Math.Min(x + stripeWidth, DemoImageWidth), DemoImageHeight, accentPaint);
+            case DemoImageFixture.OpenLaptop:
+                DrawLaptop(canvas, open: true, new SKColor(184, 188, 194));
+                break;
+            case DemoImageFixture.ClosedLaptop:
+                DrawLaptop(canvas, open: false, new SKColor(82, 88, 98));
+                break;
+            case DemoImageFixture.Headphones:
+                DrawHeadphones(canvas);
+                break;
+            default:
+                DrawGenericElectronics(canvas);
+                break;
         }
 
         using var image = SKImage.FromBitmap(bitmap);
         using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, DemoImageJpegQuality)
             ?? throw new InvalidOperationException("SkiaSharp could not encode the demo JPEG fixture.");
         return encoded.ToArray();
+    }
+
+    private static void DrawProductBackground(SKCanvas canvas, DemoImageFixture fixture)
+    {
+        canvas.Clear(fixture == DemoImageFixture.OpenLaptop
+            ? new SKColor(247, 243, 238)
+            : fixture == DemoImageFixture.Headphones
+                ? new SKColor(235, 238, 243)
+                : new SKColor(231, 238, 248));
+        using var shadow = new SKPaint
+        {
+            Color = new SKColor(30, 39, 52, 44),
+            IsAntialias = true,
+            Style = SKPaintStyle.Fill,
+            MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 4)
+        };
+        canvas.DrawOval(new SKRect(48, 188, 278, 223), shadow);
+    }
+
+    private static void DrawLaptop(SKCanvas canvas, bool open, SKColor bodyColor)
+    {
+        using var body = new SKPaint { Color = bodyColor, IsAntialias = true, Style = SKPaintStyle.Fill };
+        using var edge = new SKPaint { Color = new SKColor(38, 43, 50), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
+        using var screen = new SKPaint { Color = new SKColor(20, 23, 28), IsAntialias = true, Style = SKPaintStyle.Fill };
+        using var key = new SKPaint { Color = new SKColor(35, 39, 45), IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var trackpad = new SKPaint { Color = new SKColor(202, 205, 210), IsAntialias = true, Style = SKPaintStyle.Fill };
+
+        if (open)
+        {
+            using var displayFrame = new SKPath();
+            displayFrame.MoveTo(48, 42); displayFrame.LineTo(271, 36); displayFrame.LineTo(279, 145); displayFrame.LineTo(39, 145); displayFrame.Close();
+            canvas.DrawPath(displayFrame, body);
+            canvas.DrawPath(displayFrame, edge);
+            using var display = new SKPath();
+            display.MoveTo(56, 50); display.LineTo(263, 45); display.LineTo(270, 135); display.LineTo(49, 135); display.Close();
+            canvas.DrawPath(display, screen);
+        }
+
+        using var basePath = new SKPath();
+        basePath.MoveTo(open ? 38 : 34, open ? 144 : 139);
+        basePath.LineTo(open ? 280 : 286, open ? 144 : 139);
+        basePath.LineTo(302, 196);
+        basePath.QuadTo(300, 204, 289, 205);
+        basePath.LineTo(47, 205);
+        basePath.QuadTo(35, 204, 33, 197);
+        basePath.Close();
+        canvas.DrawPath(basePath, body);
+        canvas.DrawPath(basePath, edge);
+
+        if (open)
+        {
+            for (var row = 0; row < 4; row++)
+            for (var column = 0; column < 11; column++)
+                canvas.DrawRoundRect(new SKRect(58 + column * 16, 153 + row * 7, 69 + column * 16, 158 + row * 7), 1, 1, key);
+            canvas.DrawRoundRect(new SKRect(136, 183, 204, 198), 4, 4, trackpad);
+        }
+        else
+        {
+            using var lid = new SKPaint { Color = bodyColor, IsAntialias = true, Style = SKPaintStyle.Fill };
+            canvas.DrawRoundRect(new SKRect(42, 142, 283, 181), 5, 5, lid);
+            canvas.DrawRoundRect(new SKRect(42, 142, 283, 181), 5, 5, edge);
+        }
+    }
+
+    private static void DrawHeadphones(SKCanvas canvas)
+    {
+        using var band = new SKPaint { Color = new SKColor(35, 39, 46), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 18, StrokeCap = SKStrokeCap.Round };
+        using var cup = new SKPaint { Color = new SKColor(51, 57, 67), IsAntialias = true, Style = SKPaintStyle.Fill };
+        using var cushion = new SKPaint { Color = new SKColor(26, 30, 37), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 9 };
+        using var accent = new SKPaint { Color = new SKColor(170, 164, 153), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 5 };
+        var arch = new SKPath();
+        arch.MoveTo(86, 132); arch.CubicTo(87, 28, 230, 21, 241, 132);
+        canvas.DrawPath(arch, band);
+        canvas.DrawCircle(92, 145, 42, cup); canvas.DrawCircle(222, 145, 42, cup);
+        canvas.DrawCircle(92, 145, 30, cushion); canvas.DrawCircle(222, 145, 30, cushion);
+        canvas.DrawLine(111, 101, 124, 79, accent); canvas.DrawLine(202, 79, 215, 101, accent);
+    }
+
+    private static void DrawGenericElectronics(SKCanvas canvas)
+    {
+        using var device = new SKPaint { Color = new SKColor(70, 76, 86), IsAntialias = true, Style = SKPaintStyle.Fill };
+        canvas.DrawRoundRect(new SKRect(82, 62, 238, 178), 12, 12, device);
+        using var screen = new SKPaint { Color = new SKColor(18, 22, 28), IsAntialias = true, Style = SKPaintStyle.Fill };
+        canvas.DrawRoundRect(new SKRect(96, 76, 224, 151), 6, 6, screen);
+    }
+
+    private enum DemoImageFixture
+    {
+        GenericElectronics,
+        OpenLaptop,
+        Headphones,
+        ClosedLaptop
     }
 
     private async Task<BiddingRequest> EnsureBiddingRequestAsync(
