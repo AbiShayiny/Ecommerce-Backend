@@ -1,10 +1,14 @@
 using Ecommerce_Backend.Application.DTOs.Product;
+using Ecommerce_Backend.Application.DTOs.Admin;
+using Ecommerce_Backend.Domain.Entities.Product;
 using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
 
 namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
 {
     public interface IProductRepository
     {
+        Task<AdminProductDiscoveryPage> ListForAdminAsync(AdminProductDiscoveryQuery query, CancellationToken cancellationToken);
+        Task<IReadOnlyList<string>> ListBrandsAsync(int[] eligibleCategoryIds, CancellationToken cancellationToken);
         /// <summary>
         /// Saves the complete draft and its specifications atomically and returns the persisted aggregate
         /// with database-generated IDs. The shared unit of work determines the save and transaction boundary.
@@ -28,6 +32,16 @@ namespace Ecommerce_Backend.Application.Repositories.Interfaces.Product
         /// </summary>
         Task<ProductDetailResponse?> GetPublishedDetailAsync(
             int productId,
+            int[] eligibleCategoryIds,
+            CancellationToken cancellationToken);
+
+        /// <summary>Returns categories for reference products visible in the public catalogue.</summary>
+        Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
+            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken);
+
+        Task<ProductImage?> GetPublishedImageAsync(
+            int productId,
+            int imageId,
             int[] eligibleCategoryIds,
             CancellationToken cancellationToken);
 

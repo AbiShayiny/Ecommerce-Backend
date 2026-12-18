@@ -1,6 +1,7 @@
 using Ecommerce_Backend.Application.DTOs.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Enums.Product;
 using FluentValidation;
@@ -16,8 +17,23 @@ namespace Ecommerce_Backend.Controllers.Admin;
 [ProducesResponseType(StatusCodes.Status403Forbidden)]
 public sealed class AdminProductsController(
     AdminProductModerationService moderationService,
-    IValidator<ProductModerationRequest> validator) : ControllerBase
+    IValidator<ProductModerationRequest> validator,
+    IProductRepository products) : ControllerBase
 {
+    [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<AdminProductDiscoveryPage>> List([FromQuery] AdminProductDiscoveryQuery query, CancellationToken cancellationToken)
+    {
+        if (query.Page < 1 || query.PageSize is < 1 or > 100 || query.CategoryId is <= 0 || query.SupplierId is <= 0 ||
+            query.Search?.Length > 100 || !ValidFilter<ProductStatus>(query.ProductStatus) ||
+            !ValidFilter<ProductModerationStatus>(query.ModerationStatus))
+            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid product discovery filters.");
+        return Ok(await products.ListForAdminAsync(query, cancellationToken));
+    }
+
+    private static bool ValidFilter<T>(string? value) where T : struct, Enum =>
+        string.IsNullOrEmpty(value) || Enum.GetNames<T>().Any(name => string.Equals(name, value, StringComparison.OrdinalIgnoreCase));
+
     [HttpPut("{productId:int}/moderation-status")]
     [ProducesResponseType<ProductModerationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

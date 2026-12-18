@@ -9,7 +9,7 @@ namespace Ecommerce_Backend.Application.Validators.Product
 
         private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
-            ".jpg", ".jpeg", ".png", ".webp"
+            ".jpg", ".jpeg", ".png"
         };
 
         public UploadProductImageRequestValidator()
@@ -23,7 +23,7 @@ namespace Ecommerce_Backend.Application.Validators.Product
                 .Must(file => file!.Length <= MaximumFileSizeBytes)
                 .WithMessage("The image file must be at most 5 MB.")
                 .Must(file => AllowedExtensions.Contains(Path.GetExtension(file!.FileName)))
-                .WithMessage("The image filename must end in .jpg, .jpeg, .png, or .webp.");
+                .WithMessage("The image filename must end in .jpg, .jpeg, or .png.");
         }
     }
 }

@@ -44,12 +44,14 @@ public sealed class CategoryRepository(ApplicationDbContext dbContext) : ICatego
                 && category.ParentId != null
                 && category.IsActive
                 && category.ParentCategory != null
-                && category.ParentCategory.ParentId != null
-                && category.ParentCategory.ParentCategory != null
-                && category.ParentCategory.ParentCategory.ParentId == null
-                && category.ParentCategory.ParentCategory.Code == CategoryEntity.ElectronicsCode
                 && category.ParentCategory.IsActive
-                && category.ParentCategory.ParentCategory.IsActive)
+                && ((category.ParentCategory.ParentId == null
+                     && category.ParentCategory.Code == CategoryEntity.ElectronicsCode)
+                    || (category.ParentCategory.ParentId != null
+                        && category.ParentCategory.ParentCategory != null
+                        && category.ParentCategory.ParentCategory.ParentId == null
+                        && category.ParentCategory.ParentCategory.Code == CategoryEntity.ElectronicsCode
+                        && category.ParentCategory.ParentCategory.IsActive)))
             .OrderBy(category => category.Id)
             .Select(category => category.Id)
             .ToListAsync(cancellationToken);

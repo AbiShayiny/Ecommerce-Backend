@@ -11,6 +11,8 @@ public interface ICheckoutService
     /// </summary>
     Task<CheckoutResult> CheckoutAsync(
         Guid buyerUserId, Guid idempotencyKey, CheckoutRequest request, CancellationToken cancellationToken);
+
+    Task<CheckoutOutcomeResponse> GetOutcomeAsync(Guid buyerUserId, Guid idempotencyKey, CancellationToken cancellationToken);
 }
 
 public enum CheckoutStatus
@@ -20,7 +22,8 @@ public enum CheckoutStatus
     IneligibleBuyer,
     CartUnavailable,
     Conflict,
-    CurrencyUnavailable
+    CurrencyUnavailable,
+    OutcomeUnresolved
 }
 
 public sealed record CheckoutResult(CheckoutStatus Status, CheckoutResponse? Checkout = null);

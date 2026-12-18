@@ -13,6 +13,8 @@ namespace Ecommerce_Backend.Application.DTOs.Product
         public bool IsInStock { get; init; }
         public int WarrantyDurationMonths { get; init; }
         public DateTime CreatedAt { get; init; }
+        public decimal? AverageRating { get; init; }
+        public int ReviewCount { get; init; }
         public required PublicProductSupplierSummary Supplier { get; init; }
         public IReadOnlyList<ProductSpecificationDto> Specifications { get; init; } = Array.Empty<ProductSpecificationDto>();
         public IReadOnlyList<PublicProductImageResponse> Images { get; init; } = Array.Empty<PublicProductImageResponse>();

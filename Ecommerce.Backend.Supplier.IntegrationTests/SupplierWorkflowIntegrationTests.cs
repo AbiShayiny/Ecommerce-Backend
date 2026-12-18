@@ -35,7 +35,7 @@ public sealed class SupplierWorkflowIntegrationTests(SupplierIntegrationFixture 
         Assert.DoesNotContain("EcommerceDB", fixture.DatabaseName, StringComparison.OrdinalIgnoreCase);
 
         var appliedMigrations = await fixture.GetAppliedMigrationsAsync();
-        Assert.Equal("20261204053038_SupplierDevelopSchemaReconciliation", appliedMigrations.Last());
+        Assert.Equal("20261213064620_AddProductImageModerationAudit", appliedMigrations.Last());
 
         await using var connection = new SqlConnection(fixture.GetTestConnectionString());
         await connection.OpenAsync();

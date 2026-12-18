@@ -12,6 +12,8 @@ namespace Ecommerce_Backend.Application.DTOs.Product
         public int Page { get; set; } = 1;
         public int PageSize { get; set; } = 20;
         public int? CategoryId { get; set; }
+        public string? Brand { get; set; }
+        internal int[]? CategoryIds { get; set; }
         public decimal? MinPrice { get; set; }
         public decimal? MaxPrice { get; set; }
 

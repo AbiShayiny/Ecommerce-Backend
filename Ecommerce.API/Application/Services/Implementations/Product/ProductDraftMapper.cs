@@ -22,6 +22,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             {
                 SupplierId = supplierId,
                 Name = request.Name.Trim(),
+                Brand = ProductBrandExtractor.FromSpecifications(request.Specifications),
                 Description = request.Description.Trim(),
                 CategoryId = request.CategoryId,
                 Price = request.Price,

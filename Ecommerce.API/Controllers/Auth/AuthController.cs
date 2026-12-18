@@ -3,6 +3,7 @@ using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Domain.Constants;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -20,11 +21,116 @@ public sealed class AuthController(
     internal const string PasswordLoginRateLimitPolicy = "PasswordLogin";
     internal const string RefreshTokenRateLimitPolicy = "RefreshToken";
     internal const string LogoutRateLimitPolicy = "Logout";
+    internal const string PasswordResetRateLimitPolicy = "PasswordReset";
+    internal const string GoogleCorsPolicyName = "GoogleAuthAngular";
     internal const string GoogleChallengeCookieName = "__Host-google-challenge";
     private const string AllowedOriginKey = "GoogleAuth:AllowedOrigin";
     private const string AuthSessionAllowedOriginKey = "AuthSession:AllowedOrigin";
     private const string CsrfHeaderName = "X-CSRF-Protection";
     private const string RefreshCookieName = "__Host-refresh";
+    private const string PasswordResetAcceptedMessage =
+        "If an eligible account exists, password reset instructions will be sent.";
+
+    [AllowAnonymous]
+    [HttpPost("forgot-password")]
+    [EnableRateLimiting(PasswordResetRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<MessageResponse>> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request,
+        [FromServices] IPasswordResetService passwordResetService,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        try
+        {
+            var result = await passwordResetService.RequestAsync(request, cancellationToken);
+            if (result == PasswordResetRequestResult.InvalidRequest)
+            {
+                return ValidationProblem(ModelState);
+            }
+
+            if (result == PasswordResetRequestResult.EmailUnavailable)
+            {
+                logger.LogWarning(
+                    "Password reset email delivery was unavailable. Request ID {RequestId}.",
+                    HttpContext.TraceIdentifier);
+            }
+
+            return Ok(new MessageResponse(PasswordResetAcceptedMessage));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Password reset request failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+            return Problem(
+                title: "Unable to complete the password reset request.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("reset-password")]
+    [EnableRateLimiting(PasswordResetRateLimitPolicy)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<MessageResponse>> ResetPassword(
+        [FromBody] ResetPasswordRequest request,
+        [FromServices] IPasswordResetService passwordResetService,
+        CancellationToken cancellationToken)
+    {
+        if (!Request.IsHttps)
+        {
+            return BadRequest();
+        }
+
+        try
+        {
+            var result = await passwordResetService.ResetAsync(request, cancellationToken);
+            if (result == PasswordResetConfirmationResult.Succeeded)
+            {
+                return Ok(new MessageResponse("Password reset successfully. Please sign in again."));
+            }
+
+            if (result is PasswordResetConfirmationResult.InvalidToken or
+                PasswordResetConfirmationResult.InvalidPassword)
+            {
+                return Problem(
+                    title: "The reset link or password was not accepted.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            return Problem(
+                title: "Unable to complete the password reset.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger.LogError(
+                "Password reset failed unexpectedly. Request ID {RequestId}.",
+                HttpContext.TraceIdentifier);
+            return Problem(
+                title: "Unable to complete the password reset.",
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
 
     [AllowAnonymous]
     [HttpPost("login")]
@@ -253,7 +359,12 @@ public sealed class AuthController(
 
     private void WriteRefreshCookie(string refreshCredential, DateTimeOffset expiresAtUtc)
     {
-        Response.Cookies.Append(
+        WriteRefreshCookie(Response, refreshCredential, expiresAtUtc);
+    }
+
+    internal static void WriteRefreshCookie(HttpResponse response, string refreshCredential, DateTimeOffset expiresAtUtc)
+    {
+        response.Cookies.Append(
             RefreshCookieName, refreshCredential, CreateRefreshCookieOptions(expiresAtUtc));
     }
 
@@ -278,27 +389,58 @@ public sealed class AuthController(
 
     private bool IsTrustedSessionRequest()
     {
-        var csrf = Request.Headers[CsrfHeaderName];
-        return csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
-            HasAllowedOrigin(AuthSessionAllowedOriginKey);
+        return IsTrustedSessionRequest(Request, configuration);
     }
 
-    private bool HasAllowedOrigin(string configurationKey)
+    internal static bool IsTrustedSessionRequest(HttpRequest request, IConfiguration configuration)
     {
-        var allowedOrigin = configuration[configurationKey];
-        var requestOrigin = Request.Headers.Origin;
+        var csrf = request.Headers[CsrfHeaderName];
+        return csrf.Count == 1 && string.Equals(csrf[0], "1", StringComparison.Ordinal) &&
+            HasAllowedOrigin(request, configuration, AuthSessionAllowedOriginKey);
+    }
 
-        return requestOrigin.Count == 1 &&
-            Uri.TryCreate(allowedOrigin, UriKind.Absolute, out var origin) &&
-            origin.Scheme == Uri.UriSchemeHttps &&
-            !string.IsNullOrEmpty(origin.Host) &&
-            string.IsNullOrEmpty(origin.UserInfo) &&
-            string.Equals(allowedOrigin, origin.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) &&
-            string.Equals(requestOrigin[0], allowedOrigin, StringComparison.Ordinal);
+    private bool HasAllowedOrigin(string configurationKey) => HasAllowedOrigin(Request, configuration, configurationKey);
+
+    private static bool HasAllowedOrigin(HttpRequest request, IConfiguration configuration, string configurationKey)
+    {
+        var requestOrigin = request.Headers.Origin;
+
+        if (requestOrigin.Count != 1)
+        {
+            return false;
+        }
+
+        var allowedOrigins = configurationKey == AuthSessionAllowedOriginKey
+            ? new[]
+            {
+                configuration[configurationKey],
+                "http://localhost:4200",
+                "https://localhost:4200"
+            }
+            : new[] { configuration[configurationKey] };
+
+        foreach (var allowedOrigin in allowedOrigins)
+        {
+            if (string.IsNullOrWhiteSpace(allowedOrigin) ||
+                !Uri.TryCreate(allowedOrigin, UriKind.Absolute, out var origin) ||
+                (origin.Scheme != Uri.UriSchemeHttp && origin.Scheme != Uri.UriSchemeHttps) ||
+                string.IsNullOrEmpty(origin.Host) ||
+                !string.IsNullOrEmpty(origin.UserInfo) ||
+                !string.Equals(allowedOrigin, origin.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) ||
+                !string.Equals(requestOrigin[0], allowedOrigin, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     [AllowAnonymous]
     [HttpPost("google/sign-in")]
+    [EnableCors(GoogleCorsPolicyName)]
     [EnableRateLimiting(GoogleSignInRateLimitPolicy)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None, Order = -3000)]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
@@ -355,6 +497,7 @@ public sealed class AuthController(
 
     [AllowAnonymous]
     [HttpPost("google/challenge")]
+    [EnableCors(GoogleCorsPolicyName)]
     [EnableRateLimiting(GoogleChallengeRateLimitPolicy)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<GoogleChallengeResponse>(StatusCodes.Status200OK)]

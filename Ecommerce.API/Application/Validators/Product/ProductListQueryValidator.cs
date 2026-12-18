@@ -28,6 +28,7 @@ namespace Ecommerce_Backend.Application.Validators.Product
                 .When(query => query.MinPrice.HasValue && query.MaxPrice.HasValue);
 
             RuleFor(query => query.Search).MaximumLength(100);
+            RuleFor(query => query.Brand).MaximumLength(500);
             RuleFor(query => query.Sort)
                 .Must(sort => AllowedSorts.Contains(sort))
                 .WithMessage("Sort must be newest, priceAsc, priceDesc, or nameAsc.");

@@ -323,6 +323,14 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
 
     internal async Task<ApplicationUser?> LockAdminForPasswordResetAsync(
         Guid userId, CancellationToken cancellationToken)
+        => await LockForPasswordResetAsync(userId, UserRoles.Admin, cancellationToken);
+
+    internal async Task<ApplicationUser?> LockSupplierForPasswordResetAsync(
+        Guid userId, CancellationToken cancellationToken)
+        => await LockForPasswordResetAsync(userId, UserRoles.Supplier, cancellationToken);
+
+    private async Task<ApplicationUser?> LockForPasswordResetAsync(
+        Guid userId, string role, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (dbContext.Database.CurrentTransaction is null)
@@ -336,7 +344,7 @@ public sealed class AuthSessionService(ApplicationDbContext dbContext) : IAuthSe
         }
 
         var user = await LockUserAsync(userId, cancellationToken);
-        if (user is null || !await HasAdminRoleAsync(userId, cancellationToken))
+        if (user is null || !await HasExpectedRoleAsync(userId, role, cancellationToken))
         {
             return null;
         }

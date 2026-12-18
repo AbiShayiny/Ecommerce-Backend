@@ -20,6 +20,20 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
         ICategoryService categories,
         IValidator<CreateProductRequest> productValidator) : IProductService
     {
+        public async Task<IReadOnlyList<string>> ListBrandsAsync(int? categoryId, CancellationToken cancellationToken)
+        {
+            var eligible = await categories.ListPublicAsync(cancellationToken);
+            var ids = categoryId is null ? eligible.Select(category => category.Id).ToHashSet() : new HashSet<int>();
+            if (categoryId is int selected && eligible.Any(category => category.Id == selected)) ids.Add(selected);
+            bool changed;
+            do
+            {
+                changed = false;
+                foreach (var category in eligible)
+                    if (category.ParentId is int parent && ids.Contains(parent) && ids.Add(category.Id)) changed = true;
+            } while (changed);
+            return await repository.ListBrandsAsync(ids.ToArray(), cancellationToken);
+        }
         public async Task<PublishProductResult> PublishOwnedAsync(
             int productId, AuthenticatedJwtAccount account, CancellationToken cancellationToken)
         {
@@ -255,6 +269,19 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             CancellationToken cancellationToken)
         {
             var eligibleCategories = await categories.ListPublicAsync(cancellationToken);
+            if (query.CategoryId is { } selectedId)
+            {
+                var ids = new HashSet<int>();
+                if (eligibleCategories.Any(category => category.Id == selectedId)) ids.Add(selectedId);
+                bool changed;
+                do
+                {
+                    changed = false;
+                    foreach (var category in eligibleCategories)
+                        if (category.ParentId is int parent && ids.Contains(parent) && ids.Add(category.Id)) changed = true;
+                } while (changed);
+                query.CategoryIds = ids.ToArray();
+            }
             var (items, totalCount) = await repository.ListPublishedAsync(
                 query, eligibleCategories.Select(category => category.Id).ToArray(), cancellationToken);
             var pageSize = query.PageSize;

@@ -7,6 +7,7 @@ namespace Ecommerce_Backend.Domain.Entities.Order;
 public sealed class Order
 {
     private readonly List<OrderItem> _items = [];
+    private readonly List<BiddingOrderItem> _biddingItems = [];
     private Order() { }
 
     // Checkout supplies resolved ownership and the authoritative total.
@@ -43,6 +44,8 @@ public sealed class Order
     public OrderPaymentState PaymentState { get; private set; } = OrderPaymentState.AwaitingPayment;
     public PaymentEntity? Payment { get; private set; }
     public Guid? CheckoutKey { get; private set; }
+    public long? BiddingAwardId { get; private set; }
+    internal long BiddingAwardKey { get; private set; }
     public bool IsPickupEnrolled { get; private set; }
     public string? PickupCollectionAddress { get; private set; }
     public string? PickupCollectionDistrict { get; private set; }
@@ -52,6 +55,7 @@ public sealed class Order
     public DateTimeOffset? ReadyAtUtc { get; private set; }
     public DateTimeOffset? CollectedAtUtc { get; private set; }
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
+    public IReadOnlyCollection<BiddingOrderItem> BiddingItems => _biddingItems.AsReadOnly();
 
     internal static Order FromCheckout(Guid buyerUserId, int supplierId, string currency,
         PaymentMethod method, Guid checkoutKey, IReadOnlyCollection<OrderItem> items, OrderPickupSnapshot? pickup,
@@ -67,6 +71,34 @@ public sealed class Order
             PickupCollectionInstructions = pickup?.Instructions
         };
         order._items.AddRange(items);
+        return order;
+    }
+
+    internal static Order FromBiddingAward(Guid buyerUserId, int supplierId, long awardId,
+        string currency, PaymentMethod method, IReadOnlyCollection<BiddingOrderItem> items,
+        OrderPickupSnapshot pickup, DateTimeOffset placedAt)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(pickup);
+        if (awardId <= 0 || items.Count == 0 || items.Any(item => item.SupplierId != supplierId || item.BiddingAwardId != awardId))
+            throw new ArgumentException("Bidding order items must belong to this award and Supplier.", nameof(items));
+        decimal total;
+        try { total = items.Aggregate(0m, (sum, item) => checked(sum + item.LineTotal)); }
+        catch (OverflowException) { throw new ArgumentOutOfRangeException(nameof(items), "Bidding order total overflowed."); }
+        if (total <= 0 || total > 9_999_999_999_999_999.99m || decimal.Round(total, 2) != total)
+            throw new ArgumentOutOfRangeException(nameof(items), "Bidding order total is invalid.");
+
+        var order = new Order(buyerUserId, supplierId, total, currency, method)
+        {
+            BiddingAwardId = awardId,
+            BiddingAwardKey = awardId,
+            CreatedAtUtc = placedAt.ToUniversalTime(),
+            IsPickupEnrolled = true,
+            PickupCollectionAddress = pickup.Address,
+            PickupCollectionDistrict = pickup.District,
+            PickupCollectionInstructions = pickup.Instructions
+        };
+        order._biddingItems.AddRange(items);
         return order;
     }
 

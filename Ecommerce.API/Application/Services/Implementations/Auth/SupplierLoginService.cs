@@ -68,25 +68,34 @@ public sealed class SupplierLoginService(
         var email = request?.Email?.Trim();
         var password = request?.Password;
         if (string.IsNullOrEmpty(email) ||
-            string.IsNullOrEmpty(password) ||
             !MailAddress.TryCreate(email, out var address) ||
             !string.Equals(email, address.Address, StringComparison.Ordinal))
         {
-            return InvalidCredentials();
+            return InvalidCredentials("EmptyOrInvalidIdentifier");
+        }
+
+        if (string.IsNullOrEmpty(password))
+        {
+            return InvalidCredentials("EmptyPassword");
         }
 
         var user = await userManager.FindByEmailAsync(email);
         cancellationToken.ThrowIfCancellationRequested();
-        if (user is null || !user.IsActive)
+        if (user is null)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("UserNotFound");
+        }
+
+        if (!user.IsActive)
+        {
+            return InvalidCredentials("InactiveUser");
         }
 
         var isLockedOut = await userManager.IsLockedOutAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
         if (isLockedOut)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("AccountLockedOut");
         }
 
         var verifiedSecurityStamp = user.SecurityStamp;
@@ -95,50 +104,66 @@ public sealed class SupplierLoginService(
         cancellationToken.ThrowIfCancellationRequested();
         if (roles.Count != 1 || !string.Equals(roles[0], UserRoles.Supplier, StringComparison.Ordinal))
         {
-            return InvalidCredentials();
+            return InvalidCredentials("SupplierRoleMismatch");
         }
 
         var passwordCheck = await signInManager.CheckPasswordSignInAsync(
             user, password, lockoutOnFailure: true);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!passwordCheck.Succeeded)
+        if (passwordCheck.IsLockedOut)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("AccountLockedOut");
         }
 
-        if (string.IsNullOrWhiteSpace(verifiedSecurityStamp) ||
-            !string.Equals(user.SecurityStamp, verifiedSecurityStamp, StringComparison.Ordinal))
+        if (passwordCheck.IsNotAllowed)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("SignInNotAllowed");
+        }
+
+        if (!passwordCheck.Succeeded)
+        {
+            return InvalidCredentials("PasswordRejected");
+        }
+
+        if (string.IsNullOrWhiteSpace(verifiedSecurityStamp))
+        {
+            return InvalidCredentials("MissingSecurityStamp");
+        }
+
+        if (!string.Equals(user.SecurityStamp, verifiedSecurityStamp, StringComparison.Ordinal))
+        {
+            return InvalidCredentials("SecurityStampChanged");
         }
 
         var supplier = await supplierRepository.GetByApplicationUserIdAsync(user.Id, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (supplier is null)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("SupplierProfileMissing");
         }
 
         if (supplier.ApprovalStatus == SupplierApprovalStatus.Pending)
         {
-            return new SupplierLoginResult(SupplierLoginOutcome.Pending);
+            return new SupplierLoginResult(SupplierLoginOutcome.Pending,
+                DiagnosticReasonCode: "ApprovalPending");
         }
 
         if (supplier.ApprovalStatus == SupplierApprovalStatus.Rejected)
         {
             if (string.IsNullOrWhiteSpace(supplier.RejectionReason))
             {
-                return InvalidCredentials();
+                return InvalidCredentials("RejectedWithoutReason");
             }
 
             return new SupplierLoginResult(
                 SupplierLoginOutcome.Rejected,
-                RejectionReason: supplier.RejectionReason);
+                RejectionReason: supplier.RejectionReason,
+                DiagnosticReasonCode: "SupplierRejected");
         }
 
         if (supplier.ApprovalStatus != SupplierApprovalStatus.Approved)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("UnsupportedApprovalStatus");
         }
 
         var session = await authSessionService.CreateSessionAsync(
@@ -146,7 +171,7 @@ public sealed class SupplierLoginService(
         cancellationToken.ThrowIfCancellationRequested();
         if (session is null)
         {
-            return InvalidCredentials();
+            return InvalidCredentials("SessionCreationRejected");
         }
 
         var token = jwtTokenService.IssueAccessToken(
@@ -158,11 +183,12 @@ public sealed class SupplierLoginService(
             "Bearer",
             token.ExpiresInSeconds);
 
-        return new SupplierLoginResult(SupplierLoginOutcome.Authenticated, response);
+        return new SupplierLoginResult(SupplierLoginOutcome.Authenticated, response,
+            RefreshCredential: session.RefreshCredential, RefreshExpiresAtUtc: session.AbsoluteExpiresAtUtc);
     }
 
-    private static SupplierLoginResult InvalidCredentials() =>
-        new(SupplierLoginOutcome.InvalidCredentials);
+    private static SupplierLoginResult InvalidCredentials(string reasonCode) =>
+        new(SupplierLoginOutcome.InvalidCredentials, DiagnosticReasonCode: reasonCode);
 
     private static SupplierReapplicationCredentialResult Credential(
         SupplierReapplicationCredentialOutcome outcome) => new(outcome);

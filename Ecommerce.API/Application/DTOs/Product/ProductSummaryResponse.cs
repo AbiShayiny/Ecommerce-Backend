@@ -4,6 +4,9 @@ namespace Ecommerce_Backend.Application.DTOs.Product
     {
         public int Id { get; init; }
         public required string Name { get; init; }
+        public string? ImageUrl { get; init; }
+        public decimal? AverageRating { get; init; }
+        public int ReviewCount { get; init; }
         public int CategoryId { get; init; }
         public decimal Price { get; init; }
         public bool IsInStock { get; init; }

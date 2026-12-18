@@ -12,7 +12,7 @@ public sealed class RegisterSupplierRequestValidator : AbstractValidator<Registe
     {
         Include(new SupplierApplicationFieldsValidator<RegisterSupplierRequest>());
         RuleFor(request => request.Email).NotEmpty().EmailAddress();
-        RuleFor(request => request.Password).NotEmpty().MinimumLength(15);
+        RuleFor(request => request.Password).NotEmpty().MinimumLength(8).MaximumLength(128);
         RuleFor(request => request.ConfirmPassword).NotEmpty().Equal(request => request.Password);
 
         RuleFor(request => request.NicFrontDocument)

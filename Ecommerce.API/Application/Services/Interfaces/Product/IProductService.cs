@@ -63,6 +63,7 @@ namespace Ecommerce_Backend.Application.Services.Interfaces.Product
 
     public interface IProductService
     {
+        Task<IReadOnlyList<string>> ListBrandsAsync(int? categoryId, CancellationToken cancellationToken);
         Task<PublishProductResult> PublishOwnedAsync(
             int productId, AuthenticatedJwtAccount account, CancellationToken cancellationToken);
 

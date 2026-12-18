@@ -46,6 +46,7 @@ public sealed class CartRepository(
                 .Select(image => new PublicProductImageResponse
                 {
                     Id = image.Id,
+                    ImageUrl = $"/api/products/{product.Id}/images/{image.Id}",
                     DisplayOrder = image.DisplayOrder,
                     IsCoverImage = true
                 })

@@ -14,7 +14,7 @@ public sealed class IdentityAdminSeeder(
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole<Guid>> roleManager)
 {
-    internal const int MinPasswordLength = 15;
+    internal const int MinPasswordLength = 8;
     internal const int MaxPasswordLength = 128;
 
     public async Task<bool> SeedAsync(

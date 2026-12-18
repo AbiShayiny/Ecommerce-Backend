@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Auth;
+using Ecommerce_Backend.Controllers.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -10,7 +12,8 @@ namespace Ecommerce_Backend.Controllers.Supplier;
 [Route("api/supplier")]
 public sealed class SupplierAuthController(
     ISupplierLoginService supplierLoginService,
-    ILogger<SupplierAuthController> logger) : ControllerBase
+    ILogger<SupplierAuthController> logger,
+    IConfiguration configuration) : ControllerBase
 {
     internal const string SupplierPasswordLoginRateLimitPolicy = "SupplierPasswordLogin";
 
@@ -33,6 +36,11 @@ public sealed class SupplierAuthController(
             return BadRequest();
         }
 
+        if (!AuthController.IsTrustedSessionRequest(Request, configuration))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         SupplierLoginResult result;
         try
         {
@@ -45,7 +53,8 @@ public sealed class SupplierAuthController(
         catch (Exception)
         {
             logger.LogError(
-                "Supplier password login failed unexpectedly. Request ID {RequestId}.",
+                "Supplier password login failed unexpectedly. TraceId {TraceId}; RequestId {RequestId}.",
+                Activity.Current?.Id ?? HttpContext.TraceIdentifier,
                 HttpContext.TraceIdentifier);
 
             return Problem(
@@ -53,10 +62,27 @@ public sealed class SupplierAuthController(
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
+        void LogRejection(string reasonCode) => logger.LogWarning(
+            "Supplier login rejected. ReasonCode {ReasonCode}; TraceId {TraceId}.",
+            reasonCode,
+            Activity.Current?.Id ?? HttpContext.TraceIdentifier);
+
+        var diagnosticWasLogged = false;
+        if (!string.IsNullOrWhiteSpace(result.DiagnosticReasonCode))
+        {
+            LogRejection(result.DiagnosticReasonCode);
+            diagnosticWasLogged = true;
+        }
+
+        if (result.Outcome == SupplierLoginOutcome.Authenticated && result.LoginResponse is not null &&
+            !string.IsNullOrWhiteSpace(result.RefreshCredential) && result.RefreshExpiresAtUtc is { } expires)
+        {
+            AuthController.WriteRefreshCookie(Response, result.RefreshCredential, expires);
+            return Ok(result.LoginResponse);
+        }
+
         return result.Outcome switch
         {
-            SupplierLoginOutcome.Authenticated when result.LoginResponse is not null
-                => Ok(result.LoginResponse),
             SupplierLoginOutcome.Pending
                 => StatusCode(StatusCodes.Status403Forbidden,
                     new SupplierLoginPendingResponse("Supplier account is pending approval.")),
@@ -64,9 +90,26 @@ public sealed class SupplierAuthController(
                 => StatusCode(StatusCodes.Status403Forbidden,
                     new SupplierLoginRejectionResponse(
                         "Supplier account has been rejected.", result.RejectionReason)),
-            _ => Problem(
-                title: "Authentication failed.",
-                statusCode: StatusCodes.Status401Unauthorized)
+            _ => GenericAuthenticationFailure()
         };
+
+        IActionResult GenericAuthenticationFailure()
+        {
+            if (!diagnosticWasLogged)
+            {
+                var reasonCode = result.Outcome switch
+                {
+                    SupplierLoginOutcome.InvalidCredentials => "UnclassifiedInvalidCredentials",
+                    SupplierLoginOutcome.Rejected => "RejectedWithoutReason",
+                    SupplierLoginOutcome.Authenticated => "IncompleteAuthenticatedResult",
+                    _ => "UnsupportedLoginOutcome"
+                };
+                LogRejection(reasonCode);
+            }
+
+            return Problem(
+                title: "Authentication failed.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
     }
 }

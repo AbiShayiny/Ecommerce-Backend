@@ -55,11 +55,11 @@ public sealed class PasswordLoginService(
         var roles = await userManager.GetRolesAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (roles.Count != 1 ||
-            roles[0] is not (UserRoles.Admin or UserRoles.Supplier))
-        {
-            return null;
-        }
+if (roles.Count != 1 ||
+    roles[0] is not (UserRoles.Admin or UserRoles.Supplier or UserRoles.Buyer))
+{
+    return null;
+}
 
         var authenticatedRole = roles[0];
         var authenticatedStamp = user.SecurityStamp;

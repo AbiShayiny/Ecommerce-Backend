@@ -162,9 +162,12 @@ internal sealed class FakeSupplierRepository(IEnumerable<SupplierEntity>? suppli
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_suppliers.SingleOrDefault(supplier =>
+        var supplier = _suppliers.SingleOrDefault(supplier =>
             supplier.ApplicationUserId == applicationUserId &&
-            supplier.ApplicationUser.TokenVersion == tokenVersion));
+            supplier.ApplicationUser.TokenVersion == tokenVersion &&
+            supplier.ApprovalStatus == SupplierApprovalStatus.Approved);
+        supplier?.ReplaceCollectionInformation(address, district, instructions, DateTimeOffset.UtcNow);
+        return Task.FromResult(supplier);
     }
 
     public Task<SupplierEntity> AddAsync(SupplierEntity supplier, CancellationToken cancellationToken)
@@ -198,7 +201,7 @@ internal sealed class FakeSupplierRepository(IEnumerable<SupplierEntity>? suppli
 
     internal static SupplierEntity CreateSupplier(
         int id, SupplierApprovalStatus status, string email, string? rejectionReason = null,
-        Guid? applicationUserId = null)
+        Guid? applicationUserId = null, bool rejectedWithoutReason = false)
     {
         var supplier = new SupplierEntity
         {
@@ -227,9 +230,12 @@ internal sealed class FakeSupplierRepository(IEnumerable<SupplierEntity>? suppli
                 break;
             case SupplierApprovalStatus.Rejected:
                 supplier.Reject(rejectionReason ?? "Review required.");
+                if (rejectedWithoutReason)
+                    typeof(SupplierEntity).GetProperty(nameof(SupplierEntity.RejectionReason))!.SetValue(supplier, null);
                 break;
             default:
-                throw new ArgumentOutOfRangeException(nameof(status));
+                typeof(SupplierEntity).GetProperty(nameof(SupplierEntity.ApprovalStatus))!.SetValue(supplier, status);
+                break;
         }
 
         typeof(SupplierEntity).GetProperty(nameof(SupplierEntity.ApplicationUser))!

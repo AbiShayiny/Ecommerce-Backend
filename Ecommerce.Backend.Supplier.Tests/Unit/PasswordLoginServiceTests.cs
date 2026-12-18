@@ -71,6 +71,51 @@ public sealed class PasswordLoginServiceTests
         Assert.Contains(token.Claims, claim => claim.Type == "sid");
         Assert.Contains(token.Claims, claim => claim.Type == "token_version");
     }
+    [Fact]
+public async Task BuyerLoginIssuesBuyerRoleToken()
+{
+    var user = new ApplicationUser
+    {
+        Id = Guid.NewGuid(),
+        Email = "buyer@example.test",
+        IsActive = true,
+        SecurityStamp = Guid.NewGuid().ToString("N")
+    };
+
+    var userManager = new FakeUserManager
+    {
+        User = user,
+        Roles = [UserRoles.Buyer]
+    };
+
+    var signInManager = new FakeSignInManager(userManager);
+
+    var service = new PasswordLoginService(
+        userManager,
+        signInManager,
+        new RealJwtTokenService(),
+        new FakeAuthSessionService());
+
+    var result = await service.LoginAsync(new LoginRequest
+    {
+        Email = user.Email!,
+        Password = "valid-password"
+    });
+
+    Assert.NotNull(result);
+    Assert.Equal(UserRoles.Buyer, result.Response.Role);
+    Assert.Equal(1, signInManager.PasswordCheckCalls);
+
+    var token = new JwtSecurityTokenHandler()
+        .ReadJwtToken(result.Response.AccessToken);
+
+    Assert.Equal(
+        UserRoles.Buyer,
+        token.Claims.Single(claim => claim.Type == "role").Value);
+
+    Assert.Contains(token.Claims, claim => claim.Type == "sid");
+    Assert.Contains(token.Claims, claim => claim.Type == "token_version");
+}
     private sealed class RealJwtTokenService : IJwtTokenService
     {
         private readonly JwtTokenService _inner = new(

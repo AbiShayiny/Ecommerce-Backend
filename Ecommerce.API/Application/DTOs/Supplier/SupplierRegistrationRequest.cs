@@ -23,7 +23,7 @@ public sealed class SupplierRegistrationRequest
     public string MobileNumber { get; init; } = string.Empty;
 
     [Required]
-    [StringLength(128, MinimumLength = 15)]
+    [StringLength(128, MinimumLength = 8)]
     public string Password { get; init; } = string.Empty;
 
     [Required]

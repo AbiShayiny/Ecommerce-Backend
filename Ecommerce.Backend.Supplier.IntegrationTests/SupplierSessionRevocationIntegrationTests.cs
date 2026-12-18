@@ -21,6 +21,26 @@ public sealed class SupplierSessionRevocationIntegrationTests(SupplierIntegratio
     private const string RefreshCookieName = "__Host-refresh";
 
     [Fact]
+    public async Task SupplierLoginRotationAndLogoutRevokeSession()
+    {
+        var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
+        var login = await LoginSupplierAsync(supplier.Email, supplier.Password);
+        using var rotated = await RefreshAsync(login.RefreshCookie);
+        Assert.Equal(HttpStatusCode.OK, rotated.StatusCode);
+        var replacement = ExtractRefreshCookie(rotated);
+        Assert.NotEqual(login.RefreshCookie, replacement);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
+        AddTrustedSessionHeaders(request);
+        request.Headers.TryAddWithoutValidation("Cookie", replacement);
+        using var logout = await fixture.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        using var rejected = await RefreshAsync(replacement);
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+        using var invalid = await RefreshAsync("__Host-refresh=invalid");
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
+    }
+
+    [Fact]
     public async Task DeactivationRevokesAccessAndRefreshCredentialsAcrossReactivation()
     {
         var supplier = await fixture.CreateSupplierAsync(SupplierApprovalStatus.Approved);
@@ -72,7 +92,7 @@ public sealed class SupplierSessionRevocationIntegrationTests(SupplierIntegratio
 
     private async Task<(LoginResponse Login, string RefreshCookie)> LoginSupplierAsync(string email, string password)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/supplier/login");
         AddTrustedSessionHeaders(request);
         request.Content = JsonContent.Create(new LoginRequest { Email = email, Password = password });
 

@@ -1,10 +1,12 @@
 using Ecommerce_Backend.Application.DTOs.Product;
+using Ecommerce_Backend.Application.DTOs.Admin;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Product;
 using Ecommerce_Backend.Application.Services.Implementations.Product;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Entities.Product;
 using Ecommerce_Backend.Domain.Enums.Product;
 using Ecommerce_Backend.Domain.Enums.Supplier;
+using Ecommerce_Backend.Domain.Enums.Review;
 using Ecommerce_Backend.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using ProductEntity = Ecommerce_Backend.Domain.Entities.Product.Product;
@@ -14,12 +16,54 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
 {
     public sealed class ProductRepository : IProductRepository, IProductCheckoutInventory, IProductModerationRepository
     {
+        public async Task<AdminProductDiscoveryPage> ListForAdminAsync(AdminProductDiscoveryQuery query, CancellationToken cancellationToken)
+        {
+            var products = _dbContext.Set<ProductEntity>().AsNoTracking().AsQueryable();
+            if (query.ProductStatus is { Length: > 0 } lifecycle)
+            {
+                var status = Enum.Parse<ProductStatus>(lifecycle, true);
+                products = products.Where(product => product.Status == status);
+            }
+            if (query.ModerationStatus is { Length: > 0 } moderation)
+            {
+                var status = Enum.Parse<ProductModerationStatus>(moderation, true);
+                products = products.Where(product => product.ModerationStatus == status);
+            }
+            if (query.CategoryId is { } categoryId) products = products.Where(product => product.CategoryId == categoryId);
+            if (query.SupplierId is { } supplierId) products = products.Where(product => product.SupplierId == supplierId);
+            if (!string.IsNullOrWhiteSpace(query.Search))
+            {
+                var search = query.Search.Trim();
+                products = products.Where(product => product.Name.Contains(search));
+            }
+            var count = await products.CountAsync(cancellationToken);
+            var offset = ((long)query.Page - 1) * query.PageSize;
+            var rows = await products.OrderByDescending(product => product.CreatedAt)
+                .ThenBy(product => product.Id).Skip(offset >= count ? count : (int)offset).Take(query.PageSize)
+                .Select(product => new { product.Id, product.Name, product.CategoryId, product.Price,
+                    product.StockQuantity, product.Status, product.ModerationStatus, product.SuspensionReason, product.SupplierId })
+                .ToListAsync(cancellationToken);
+            var items = rows.Select(product => new AdminProductDiscoveryItem(product.Id, product.Name, product.CategoryId,
+                product.Price, product.StockQuantity, product.Status.ToString(), product.ModerationStatus.ToString(),
+                product.SuspensionReason, product.SupplierId)).ToArray();
+            return new(items, query.Page, query.PageSize, count, (int)(((long)count + query.PageSize - 1) / query.PageSize));
+        }
+
         private readonly ApplicationDbContext _dbContext;
 
         public ProductRepository(ApplicationDbContext dbContext)
         {
             ArgumentNullException.ThrowIfNull(dbContext);
             _dbContext = dbContext;
+        }
+
+        public async Task<IReadOnlyList<string>> ListBrandsAsync(int[] eligibleCategoryIds, CancellationToken cancellationToken)
+        {
+            var values = await PubliclyVisibleProducts(eligibleCategoryIds)
+                .Where(product => product.Brand != null && product.Brand != "")
+                .Select(product => product.Brand!).Distinct().ToListAsync(cancellationToken);
+            return values.Select(value => value.Trim()).Where(value => value.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         public async Task<ProductEntity> AddDraftAsync(
@@ -50,9 +94,19 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 products = products.Where(product => product.Name.Contains(search) || product.Description.Contains(search));
             }
 
-            if (query.CategoryId is { } categoryId)
+            if (query.CategoryIds is { } categoryIds)
+            {
+                products = products.Where(product => categoryIds.Contains(product.CategoryId));
+            }
+            else if (query.CategoryId is { } categoryId)
             {
                 products = products.Where(product => product.CategoryId == categoryId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(query.Brand))
+            {
+                var brand = query.Brand.Trim().ToLowerInvariant();
+                products = products.Where(product => product.Brand != null && product.Brand.ToLower() == brand);
             }
 
             if (query.MinPrice is { } minPrice)
@@ -88,6 +142,17 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
                 {
                     Id = product.Id,
                     Name = product.Name,
+                    ImageUrl = product.Images
+                        .Where(image => image.ModerationStatus == ProductImageModerationStatus.Approved)
+                        .OrderByDescending(image => image.IsPrimary)
+                        .ThenBy(image => image.DisplayOrder)
+                        .ThenBy(image => image.Id)
+                        .Select(image => $"/api/products/{product.Id}/images/{image.Id}")
+                        .FirstOrDefault(),
+                    AverageRating = _dbContext.Reviews
+                        .Where(review => review.ProductId == product.Id && review.ModerationStatus == ReviewModerationStatus.Approved)
+                        .Select(review => (decimal?)review.Rating).Average(),
+                    ReviewCount = _dbContext.Reviews.Count(review => review.ProductId == product.Id && review.ModerationStatus == ReviewModerationStatus.Approved),
                     CategoryId = product.CategoryId,
                     Price = product.Price,
                     IsInStock = product.StockQuantity > 0,
@@ -112,8 +177,35 @@ namespace Ecommerce_Backend.Application.Repositories.Implementations.Product
             return PublicProductDetailMapper.Project(
                     PubliclyVisibleProducts(eligibleCategoryIds).Where(product => product.Id == productId),
                     _dbContext.Suppliers,
-                    _dbContext.Set<CategoryEntity>())
+                    _dbContext.Set<CategoryEntity>(),
+                    _dbContext.Reviews)
                 .AsSingleQuery()
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        public Task<Dictionary<int, int>> GetPublishedReferenceCategoriesAsync(
+            int[] productIds, int[] eligibleCategoryIds, CancellationToken cancellationToken) =>
+            PubliclyVisibleProducts(eligibleCategoryIds)
+                .Where(product => EF.Constant(productIds).Contains(product.Id))
+                .Select(product => new { product.Id, product.CategoryId })
+                .ToDictionaryAsync(product => product.Id, product => product.CategoryId, cancellationToken);
+
+        public Task<ProductImage?> GetPublishedImageAsync(
+            int productId,
+            int imageId,
+            int[] eligibleCategoryIds,
+            CancellationToken cancellationToken)
+        {
+            if (eligibleCategoryIds.Length == 0)
+            {
+                return Task.FromResult<ProductImage?>(null);
+            }
+
+            return PubliclyVisibleProducts(eligibleCategoryIds)
+                .Where(product => product.Id == productId)
+                .SelectMany(product => product.Images)
+                .Where(image => image.Id == imageId &&
+                    image.ModerationStatus == ProductImageModerationStatus.Approved)
                 .SingleOrDefaultAsync(cancellationToken);
         }
 

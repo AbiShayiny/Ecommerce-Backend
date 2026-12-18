@@ -11,4 +11,7 @@ public enum SupplierLoginOutcome
 public sealed record SupplierLoginResult(
     SupplierLoginOutcome Outcome,
     LoginResponse? LoginResponse = null,
-    string? RejectionReason = null);
+    string? RejectionReason = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? RefreshCredential = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] DateTimeOffset? RefreshExpiresAtUtc = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? DiagnosticReasonCode = null);

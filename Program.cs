@@ -8,6 +8,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ecommerce_Backend.Application.DTOs.Admin;
+using Ecommerce_Backend.Application.DTOs.Bidding;
+using Ecommerce_Backend.Application.Repositories.Implementations.Bidding;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Bidding;
+using Ecommerce_Backend.Application.Services.Implementations.Bidding;
+using Ecommerce_Backend.Application.Services.Interfaces.Bidding;
+using Ecommerce_Backend.Application.Validators.Bidding;
 using Ecommerce_Backend.Application.DTOs.Category;
 using Ecommerce_Backend.Application.DTOs.Supplier;
 using Ecommerce_Backend.Application.Services.Implementations.Pickup;
@@ -17,9 +23,14 @@ using Ecommerce_Backend.Application.Repositories.Interfaces.Pickup;
 using Ecommerce_Backend.Application.Validators.Supplier;
 using Ecommerce_Backend.Application.Validators.Category;
 using Ecommerce_Backend.Application.Validators.Product;
+using Ecommerce_Backend.Application.Validators.Review;
+using Ecommerce_Backend.Application.Validators.Admin;
 using Ecommerce_Backend.Application.DTOs.Product;
+using Ecommerce_Backend.Application.DTOs.Review;
 using Ecommerce_Backend.Application.Services.Interfaces.Product;
+using Ecommerce_Backend.Application.Services.Interfaces.Review;
 using Ecommerce_Backend.Application.Services.Implementations.Product;
+using Ecommerce_Backend.Application.Services.Implementations.Review;
 using System.Threading.RateLimiting;
 using Ecommerce_Backend.Application.Repositories.Implementations.Buyer;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Buyer;
@@ -28,6 +39,8 @@ using Ecommerce_Backend.Application.Repositories.Interfaces.Supplier;
 using Ecommerce_Backend.Application.Repositories.Implementations.Category;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Category;
 using Ecommerce_Backend.Application.DTOs.Payment;
+using Ecommerce_Backend.Application.DTOs.Settlement;
+using Ecommerce_Backend.Application.DTOs.Chatbot;
 using Ecommerce_Backend.Application.DTOs.Cart;
 using Ecommerce_Backend.Application.Repositories.Implementations.Cart;
 using Ecommerce_Backend.Application.Repositories.Implementations.Order;
@@ -41,9 +54,16 @@ using Ecommerce_Backend.Application.Services.Interfaces.Cart;
 using Ecommerce_Backend.Application.Validators.Cart;
 using Ecommerce_Backend.Application.Repositories.Implementations.Payment;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Payment;
+using Ecommerce_Backend.Application.Repositories.Implementations.Admin;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Admin;
+using Ecommerce_Backend.Application.Repositories.Implementations.Settlement;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Settlement;
 using Ecommerce_Backend.Application.Services.Implementations.Payment;
 using Ecommerce_Backend.Application.Services.Interfaces.Payment;
+using Ecommerce_Backend.Application.Services.Implementations.Settlement;
+using Ecommerce_Backend.Application.Services.Interfaces.Settlement;
 using Ecommerce_Backend.Application.Validators.Payment;
+using Ecommerce_Backend.Application.Validators.Chatbot;
 using FluentValidation;
 using Ecommerce_Backend.Application.Services.Implementations.Admin;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
@@ -56,9 +76,12 @@ using Ecommerce_Backend.Application.Services.Interfaces.Auth;
 using Ecommerce_Backend.Application.Services.Interfaces.Buyer;
 using Ecommerce_Backend.Application.Services.Interfaces.Notification;
 using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
+using Ecommerce_Backend.Application.Services.Interfaces.Chatbot;
+using Ecommerce_Backend.Application.Services.Implementations.Chatbot;
 using Ecommerce_Backend.Configuration;
 using Ecommerce_Backend.Controllers.Auth;
 using Ecommerce_Backend.Controllers.Supplier;
+using Ecommerce_Backend.Controllers.Chatbot;
 using Ecommerce_Backend.Domain.Constants;
 using Ecommerce_Backend.Domain.Enums.Supplier;
 using Ecommerce_Backend.Domain.Entities.Identity;
@@ -75,6 +98,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Ecommerce_Backend.Infrastructure.ExternalServices.Email;
+using Ecommerce_Backend.Infrastructure.ExternalServices.AI;
 using Microsoft.IdentityModel.Tokens;
 using Ecommerce_Backend.Application.Services.Interfaces.Category;
 
@@ -85,11 +110,21 @@ namespace Ecommerce_Backend
         private const string SeedRolesCommand = "--seed-roles";
         private const string SeedAdminCommand = "--seed-admin";
         private const string ResetAdminPasswordCommand = "--reset-admin-password";
+        private const string ResetSupplierPasswordCommand = "--reset-supplier-password";
         private const string VerifyAdminPasswordCommand = "--verify-admin-password";
         private const string VerifyJwtCommand = "--verify-jwt";
 
         public static async Task<int> Main(string[] args)
         {
+            if (Array.IndexOf(args, ResetSupplierPasswordCommand) >= 0)
+            {
+                if (args is not [ResetSupplierPasswordCommand] || !IsDevelopmentInvocation())
+                {
+                    Console.Error.WriteLine("Supplier password reset requires Development and --reset-supplier-password as the sole argument.");
+                    return 2;
+                }
+                return await ResetAdminPasswordAsync(supplier: true);
+            }
             if (Array.IndexOf(args, VerifyAdminPasswordCommand) >= 0)
             {
                 if (args is not [VerifyAdminPasswordCommand] || !IsDevelopmentInvocation())
@@ -222,7 +257,7 @@ namespace Ecommerce_Backend
 
             var identity = builder.Services.AddIdentityCore<ApplicationUser>(options =>
             {
-                options.Password.RequiredLength = 15;
+                options.Password.RequiredLength = 8;
                 options.Password.RequiredUniqueChars = 1;
                 options.Password.RequireDigit = false;
                 options.Password.RequireLowercase = false;
@@ -255,12 +290,9 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IdentityAdminSeeder>();
             }
 
-            if (!seedRoles || resetAdminPassword)
-            {
-                builder.Services.AddScoped<AuthSessionService>();
-                builder.Services.AddScoped<IAuthSessionService>(provider =>
-                    provider.GetRequiredService<AuthSessionService>());
-            }
+            builder.Services.AddScoped<AuthSessionService>();
+            builder.Services.AddScoped<IAuthSessionService>(provider =>
+                provider.GetRequiredService<AuthSessionService>());
 
             AddJwtAuthentication(builder.Services, builder.Configuration);
             builder.Services.AddAuthorization();
@@ -272,6 +304,24 @@ namespace Ecommerce_Backend
                 builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
             builder.Services.AddCors(options =>
             {
+                options.AddDefaultPolicy(policy =>
+{
+    policy.WithOrigins("http://localhost:4200", "https://localhost:4200")
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials();
+});
+                options.AddPolicy(AuthController.GoogleCorsPolicyName, policy =>
+                {
+                    var allowedOrigin = builder.Configuration["GoogleAuth:AllowedOrigin"];
+                    if (!string.IsNullOrWhiteSpace(allowedOrigin))
+                    {
+                        policy.WithOrigins(allowedOrigin)
+                            .WithMethods("POST")
+                            .WithHeaders("Content-Type")
+                            .AllowCredentials();
+                    }
+                });
                 options.AddPolicy(SupplierProfileController.CorsPolicyName, policy =>
                 {
                     if (supplierCorsOrigins.Length > 0)
@@ -309,10 +359,48 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IGoogleIdTokenValidator, GoogleIdTokenValidator>();
                 builder.Services.AddScoped<IGoogleBuyerSignInService, GoogleBuyerSignInService>();
                 builder.Services.AddScoped<IPasswordLoginService, PasswordLoginService>();
+                builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
+                builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+                builder.Services.Configure<GeminiOptions>(options =>
+                {
+                    options.ApiKey = builder.Configuration[GeminiOptions.ApiKeyEnvironmentVariable]
+                        ?? builder.Configuration[$"{GeminiOptions.SectionName}:ApiKey"];
+                    options.Model = builder.Configuration[$"{GeminiOptions.SectionName}:Model"]
+                        ?? GeminiOptions.DefaultModel;
+                    options.Endpoint = builder.Configuration[$"{GeminiOptions.SectionName}:Endpoint"]
+                        ?? GeminiOptions.DefaultEndpoint;
+                });
+                builder.Services.AddHttpClient<IGeminiClient, GeminiClient>(client =>
+                {
+                    client.Timeout = TimeSpan.FromSeconds(30);
+                });
+                builder.Services.AddSingleton<InMemoryAssistantConversationStore>();
+                builder.Services.AddScoped<IAssistantConversationService, AssistantConversationService>();
+                builder.Services.AddScoped<IValidator<AssistantMessageRequest>, AssistantMessageRequestValidator>();
+                builder.Services.Configure<EmailOptions>(
+                    builder.Configuration.GetSection(EmailOptions.SectionName));
+                builder.Services.Configure<PasswordResetOptions>(
+                    builder.Configuration.GetSection(PasswordResetOptions.SectionName));
 
                 builder.Services.AddScoped<IBuyerRepository, BuyerRepository>();
                 builder.Services.AddScoped<IBuyerRegistrationService, BuyerRegistrationService>();
                 builder.Services.AddScoped<IBuyerProfileService, BuyerProfileService>();
+
+                builder.Services.AddScoped<IBiddingSettingsRepository, BiddingSettingsRepository>();
+                builder.Services.AddScoped<IBiddingSettingsService, BiddingSettingsService>();
+                builder.Services.AddScoped<IBiddingRequestRepository, BiddingRequestRepository>();
+                builder.Services.AddScoped<IBiddingRequestService, BiddingRequestService>();
+                builder.Services.AddScoped<ISupplierBiddingOpportunityRepository, SupplierBiddingOpportunityRepository>();
+                builder.Services.AddScoped<ISupplierBiddingOpportunityService, SupplierBiddingOpportunityService>();
+                builder.Services.AddScoped<IBiddingOfferRepository, BiddingOfferRepository>();
+                builder.Services.AddScoped<IBiddingOfferService, BiddingOfferService>();
+                builder.Services.AddScoped<IBuyerBiddingOfferReadRepository, BuyerBiddingOfferReadRepository>();
+                builder.Services.AddScoped<IBuyerBiddingOfferReadService, BuyerBiddingOfferReadService>();
+                builder.Services.AddScoped<IBiddingAwardRepository, BiddingAwardRepository>();
+                builder.Services.AddScoped<IBiddingAwardService, BiddingAwardService>();
+                builder.Services.AddScoped<IBiddingOrderConversionRepository, BiddingOrderConversionRepository>();
+                builder.Services.AddScoped<IBiddingOrderConversionService, BiddingOrderConversionService>();
+                builder.Services.AddScoped<IValidator<UpdateBiddingSettingsRequest>, UpdateBiddingSettingsRequestValidator>();
 
                 builder.Services.AddScoped<ISupplierRepository, SupplierRepository>();
                 builder.Services.AddScoped<ISupplierRegistrationService, SupplierRegistrationService>();
@@ -388,12 +476,22 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<ICategoryService, CategoryService>();
                 builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
                 builder.Services.AddScoped<IPaymentService, PaymentService>();
+                builder.Services.AddScoped<SettlementRepository>();
+                builder.Services.AddScoped<ISettlementRepository>(services => services.GetRequiredService<SettlementRepository>());
+                builder.Services.AddScoped<ISettlementWriter>(services => services.GetRequiredService<SettlementRepository>());
+                builder.Services.AddScoped<ISettlementService, SettlementService>();
                 builder.Services.AddScoped<IValidator<SubmitPaymentReferenceRequest>, SubmitPaymentReferenceRequestValidator>();
+                builder.Services.AddScoped<IValidator<ConfirmPaymentRequest>, ConfirmPaymentRequestValidator>();
                 builder.Services.AddScoped<ICartRepository, CartRepository>();
                 builder.Services.AddScoped<ICartService, CartService>();
                 builder.Services.AddScoped<IValidator<AddCartItemRequest>, AddCartItemRequestValidator>();
                 builder.Services.AddScoped<IProductRepository, ProductRepository>();
                 builder.Services.AddScoped<IProductService, ProductService>();
+                builder.Services.AddScoped<IProductImageService, ProductImageService>();
+                builder.Services.AddScoped<IValidator<UploadProductImageRequest>, UploadProductImageRequestValidator>();
+                builder.Services.AddScoped<IValidator<ReorderProductImagesRequest>, ReorderProductImagesRequestValidator>();
+                builder.Services.AddScoped<IProductImageModerationService, ProductImageModerationService>();
+                builder.Services.AddScoped<IReviewService, ReviewService>();
                 builder.Services.AddScoped<IValidator<CreateProductRequest>, CreateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<UpdateProductRequest>, UpdateProductRequestValidator>();
                 builder.Services.AddScoped<IValidator<SupplierProductListQuery>, SupplierProductListQueryValidator>();
@@ -409,16 +507,32 @@ namespace Ecommerce_Backend
                 builder.Services.AddScoped<IOrderProgressRepository>(services => services.GetRequiredService<PickupWriteRepository>());
                 builder.Services.AddScoped<IPickupWriteService, PickupWriteService>();
                 builder.Services.AddScoped<IValidator<CheckoutRequest>, CheckoutRequestValidator>();
+                builder.Services.AddScoped<IValidator<ReviewWriteRequest>, ReviewWriteRequestValidator>();
+                builder.Services.AddScoped<IValidator<AdminReviewListQuery>, AdminReviewListQueryValidator>();
+                builder.Services.AddScoped<IValidator<AdminModerateReviewRequest>, AdminModerateReviewRequestValidator>();
 
                 builder.Services.AddScoped<IAdminUserReadService, AdminUserReadService>();
+                builder.Services.AddScoped<IAdminProfileService, AdminProfileService>();
+                builder.Services.AddScoped<IValidator<UpdateAdminProfileRequest>, UpdateAdminProfileRequestValidator>();
                 builder.Services.AddScoped<IAdminOrderReadService, AdminOrderReadService>();
+                builder.Services.AddScoped<IAdminReportRepository, AdminReportRepository>();
+                builder.Services.AddScoped<IAdminReportService, AdminReportService>();
                 builder.Services.AddScoped<IAdminAccountStatusService, AdminAccountStatusService>();
                 builder.Services.AddScoped<AdminSupplierApprovalService>();
                 builder.Services.AddScoped<IValidator<SupplierApprovalRequest>, SupplierApprovalRequestValidator>();
                 builder.Services.AddScoped<AdminProductModerationService>();
                 builder.Services.AddScoped<IValidator<ProductModerationRequest>, ProductModerationRequestValidator>();
-                builder.Services.AddHostedService<GoogleChallengeCleanupService>();
-                builder.Services.AddHostedService<AuthSessionCleanupService>();
+                builder.Services.AddScoped<IValidator<AdminProductImageListQuery>, AdminProductImageListQueryValidator>();
+                builder.Services.AddScoped<IValidator<AdminProductImageModerationRequest>, AdminProductImageModerationRequestValidator>();
+                if (builder.Configuration.GetValue("BackgroundCleanup:GoogleChallengesEnabled", true))
+                {
+                    builder.Services.AddHostedService<GoogleChallengeCleanupService>();
+                }
+
+                if (builder.Configuration.GetValue("BackgroundCleanup:AuthSessionsEnabled", true))
+                {
+                    builder.Services.AddHostedService<AuthSessionCleanupService>();
+                }
 
                 builder.Services.AddRateLimiter(options =>
                 {
@@ -439,10 +553,14 @@ namespace Ecommerce_Backend
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
                     options.AddPolicy(AuthController.LogoutRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 10));
+                    options.AddPolicy(AuthController.PasswordResetRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 5));
                     options.AddPolicy(SupplierAuthController.SupplierPasswordLoginRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 20));
                     options.AddPolicy(SupplierRegistrationController.RegistrationRateLimitPolicy,
                         context => CreateIpRateLimitPartition(context, permitLimit: 5));
+                    options.AddPolicy(AssistantController.ChatbotRateLimitPolicy,
+                        context => CreateIpRateLimitPartition(context, permitLimit: 20));
                 });
             }
 
@@ -1050,7 +1168,7 @@ JwtPayload CreatePayload() => new()
             }
         }
 
-        private static async Task<int> ResetAdminPasswordAsync()
+        private static async Task<int> ResetAdminPasswordAsync(bool supplier = false)
         {
             if (Console.IsInputRedirected || Console.IsOutputRedirected)
             {
@@ -1070,7 +1188,7 @@ JwtPayload CreatePayload() => new()
             try
             {
                 var email = (await ReadProvisioningInputAsync(
-                    "Admin email: ", 256, mask: false, cancellationToken: cancellationToken))?.Trim();
+                    supplier ? "Supplier email: " : "Admin email: ", 256, mask: false, cancellationToken: cancellationToken))?.Trim();
 
                 if (string.IsNullOrEmpty(email) ||
                     !MailAddress.TryCreate(email, out var address) ||
@@ -1124,7 +1242,9 @@ JwtPayload CreatePayload() => new()
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(
                     IsolationLevel.Serializable, cancellationToken);
 
-                var user = await sessions.LockAdminForPasswordResetAsync(candidateId.Value, cancellationToken);
+                var user = supplier
+                    ? await sessions.LockSupplierForPasswordResetAsync(candidateId.Value, cancellationToken)
+                    : await sessions.LockAdminForPasswordResetAsync(candidateId.Value, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (user is null ||
@@ -1160,7 +1280,7 @@ JwtPayload CreatePayload() => new()
                 cancellationToken.ThrowIfCancellationRequested();
                 await transaction.CommitAsync(cancellationToken);
 
-                Console.WriteLine("Admin password reset completed successfully.");
+                Console.WriteLine(supplier ? "Supplier password reset completed successfully." : "Admin password reset completed successfully.");
                 return 0;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

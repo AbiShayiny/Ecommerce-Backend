@@ -1,16 +1,22 @@
 using Ecommerce_Backend.Application.DTOs.Payment;
 using Ecommerce_Backend.Application.Repositories.Interfaces.Payment;
+using Ecommerce_Backend.Application.Repositories.Interfaces.Settlement;
 using Ecommerce_Backend.Application.Services.Interfaces.Payment;
+using Ecommerce_Backend.Domain.Enums.Payment;
 using Ecommerce_Backend.Domain.Enums.Order;
 using Ecommerce_Backend.Domain.Enums.Supplier;
 using FluentValidation;
 using OrderEntity = Ecommerce_Backend.Domain.Entities.Order.Order;
 using PaymentEntity = Ecommerce_Backend.Domain.Entities.Payment.Payment;
+using SettlementEntity = Ecommerce_Backend.Domain.Entities.Settlement.Settlement;
 
 namespace Ecommerce_Backend.Application.Services.Implementations.Payment;
 
 public sealed class PaymentService(
-    IPaymentRepository repository, IValidator<SubmitPaymentReferenceRequest> submissionValidator) : IPaymentService
+    IPaymentRepository repository,
+    IValidator<SubmitPaymentReferenceRequest> submissionValidator,
+    IValidator<ConfirmPaymentRequest> confirmationValidator,
+    ISettlementWriter settlementWriter) : IPaymentService
 {
     public async Task<PaymentOperationResult> SubmitAsync(
         Guid orderId, Guid buyerUserId, SubmitPaymentReferenceRequest request, CancellationToken cancellationToken)
@@ -39,15 +45,16 @@ public sealed class PaymentService(
         }, cancellationToken);
     }
 
-    public Task<PaymentOperationResult> ConfirmAsync(
+    public async Task<PaymentOperationResult> ConfirmAsync(
         Guid orderId, Guid supplierUserId, ConfirmPaymentRequest request, CancellationToken cancellationToken)
     {
-        if (!request.FundsReceived || request.ReceivedAmount is null)
+        var validation = await confirmationValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
         {
-            return Task.FromResult(new PaymentOperationResult(PaymentOperationStatus.InvalidRequest));
+            return new PaymentOperationResult(PaymentOperationStatus.InvalidRequest);
         }
 
-        return repository.ExecuteForOrderAsync<PaymentOperationResult>(orderId, supplierUserId, (order, supplier) =>
+        return await repository.ExecuteForOrderAsync<PaymentOperationResult>(orderId, supplierUserId, (order, supplier) =>
         {
             if (supplier is null || supplier.ApplicationUserId != supplierUserId ||
                 supplier.ApprovalStatus != SupplierApprovalStatus.Approved)
@@ -71,8 +78,13 @@ public sealed class PaymentService(
                 return new(PaymentOperationStatus.InvalidRequest);
             }
 
-            payment.ConfirmReceipt(supplierUserId, DateTimeOffset.UtcNow);
+            var confirmedAtUtc = DateTimeOffset.UtcNow;
+            payment.ConfirmReceipt(supplierUserId, confirmedAtUtc);
             order.MarkPaymentConfirmed();
+            if (payment.Method == PaymentMethod.PayOnCollection)
+            {
+                settlementWriter.StagePending(SettlementEntity.ForPaidCodOrder(order, confirmedAtUtc));
+            }
             return Success(order, payment);
         }, cancellationToken);
     }

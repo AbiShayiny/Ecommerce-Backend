@@ -1,5 +1,7 @@
 using Ecommerce_Backend.Application.DTOs.Product;
 using Ecommerce_Backend.Application.Services.Interfaces.Product;
+using Ecommerce_Backend.Application.Services.Interfaces.Supplier;
+using Ecommerce_Backend.Controllers.Supplier;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,9 +15,17 @@ namespace Ecommerce_Backend.Controllers.Product;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ProductsController(
     IProductService products,
+    IProductImageService images,
+    ISupplierIdentityDocumentStorage storage,
     IValidator<ProductListQuery> validator,
     ILogger<ProductsController> logger) : ControllerBase
 {
+    [HttpGet("brands")]
+    public async Task<ActionResult<IReadOnlyList<string>>> Brands([FromQuery] int? categoryId, CancellationToken cancellationToken)
+    {
+        if (categoryId is <= 0) return BadRequest();
+        return Ok(await products.ListBrandsAsync(categoryId, cancellationToken));
+    }
     [HttpGet("{productId:int}")]
     [ProducesResponseType<ProductDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -51,6 +61,30 @@ public sealed class ProductsController(
         }
     }
 
+    [HttpGet("{productId:int}/images/{imageId:int}")]
+    [Produces("image/jpeg", "image/png")]
+    public async Task<IActionResult> GetImage(int productId, int imageId, CancellationToken cancellationToken)
+    {
+        if (productId <= 0 || imageId <= 0) return NotFound();
+        var result = await images.GetPublicImageAsync(productId, imageId, cancellationToken);
+        if (result.Status != ProductImageReadStatus.Found || result.StorageKey is null) return NotFound();
+
+        try
+        {
+            var stream = await storage.OpenReadAsync(result.StorageKey, cancellationToken);
+            var contentType = await SupplierProductImagesController.DetectContentTypeAsync(stream, cancellationToken);
+            if (contentType is null)
+            {
+                await stream.DisposeAsync();
+                return NotFound();
+            }
+            if (stream.CanSeek) stream.Position = 0;
+            return File(stream, contentType);
+        }
+        catch (FileNotFoundException) { return NotFound(); }
+        catch (DirectoryNotFoundException) { return NotFound(); }
+    }
+
     [HttpGet]
     [ProducesResponseType<ProductPageResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -60,7 +94,7 @@ public sealed class ProductsController(
         [FromQuery] ProductListQuery query, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        foreach (var field in new[] { "page", "pageSize", "search", "categoryId", "minPrice", "maxPrice", "sort" })
+        foreach (var field in new[] { "page", "pageSize", "search", "categoryId", "brand", "minPrice", "maxPrice", "sort" })
         {
             if (Request.Query.TryGetValue(field, out var values) &&
                 (values.Count != 1 || (field != "search" && string.IsNullOrWhiteSpace(values[0]))))

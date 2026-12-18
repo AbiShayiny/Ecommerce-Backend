@@ -12,6 +12,18 @@ namespace Ecommerce_Backend.Controllers.Cart;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class CheckoutController(ICheckoutService checkoutService) : ControllerBase
 {
+    [HttpGet("/api/checkout/outcome")]
+    public async Task<ActionResult<CheckoutOutcomeResponse>> Outcome(
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
+    {
+        var account = HttpContext.Features.Get<AuthenticatedJwtAccount>();
+        if (account is null) return Unauthorized();
+        if (Request.Headers["Idempotency-Key"].Count != 1 ||
+            !Guid.TryParseExact(idempotencyKey, "D", out var key) || key == Guid.Empty)
+            return Problem(statusCode: 400, title: "Supply one non-empty UUID as Idempotency-Key.");
+        return Ok(await checkoutService.GetOutcomeAsync(account.UserId, key, cancellationToken));
+    }
+
     [HttpPost("/api/checkout")]
     public async Task<ActionResult<CheckoutResponse>> Checkout(
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -38,6 +50,7 @@ public sealed class CheckoutController(ICheckoutService checkoutService) : Contr
             CheckoutStatus.CartUnavailable => Problem(statusCode: 409, title: "The active cart is empty or unavailable."),
             CheckoutStatus.Conflict => Problem(statusCode: 409, title: "The cart or checkout key is not eligible for this request."),
             CheckoutStatus.CurrencyUnavailable => Problem(statusCode: 503, title: "Checkout is unavailable."),
+            CheckoutStatus.OutcomeUnresolved => Problem(statusCode: 503, title: "The checkout outcome is unresolved."),
             _ => throw new InvalidOperationException("Unexpected checkout result.")
         };
     }

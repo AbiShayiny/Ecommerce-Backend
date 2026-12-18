@@ -20,8 +20,10 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
 
             var name = request.Name.Trim();
             var description = request.Description.Trim();
+            var brand = ProductBrandExtractor.FromSpecifications(request.Specifications) ?? product.Brand;
             var scalarsChanged = product.Name != name
                 || product.Description != description
+                || product.Brand != brand
                 || product.CategoryId != request.CategoryId
                 || product.Price != request.Price
                 || product.StockQuantity != request.StockQuantity
@@ -38,6 +40,7 @@ namespace Ecommerce_Backend.Application.Services.Implementations.Product
             {
                 product.Name = name;
                 product.Description = description;
+                product.Brand = brand;
                 product.CategoryId = request.CategoryId;
                 product.Price = request.Price;
                 product.StockQuantity = request.StockQuantity;

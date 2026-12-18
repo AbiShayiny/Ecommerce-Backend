@@ -50,6 +50,7 @@ internal sealed class FakeSignInManager : SignInManager<ApplicationUser>
     internal SignInResult PasswordResult { get; set; } = SignInResult.Success;
     internal bool? LockoutOnFailure { get; private set; }
     internal int PasswordCheckCalls { get; private set; }
+    internal Action? AfterPasswordCheck { get; set; }
 
     internal FakeSignInManager(FakeUserManager userManager)
         : base(
@@ -69,6 +70,7 @@ internal sealed class FakeSignInManager : SignInManager<ApplicationUser>
     {
         PasswordCheckCalls++;
         LockoutOnFailure = lockoutOnFailure;
+        AfterPasswordCheck?.Invoke();
         return Task.FromResult(PasswordResult);
     }
 }

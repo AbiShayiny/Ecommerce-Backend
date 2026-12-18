@@ -10,6 +10,8 @@ namespace Ecommerce_Backend.Application.Services.Interfaces.Auth;
 /// </summary>
 public interface IAuthSessionService
 {
+    const byte PasswordResetReason = 3;
+
     /// <summary>
     /// Creates a session for an already authenticated user. Validates current
     /// account eligibility and the expected role, and atomically persists the

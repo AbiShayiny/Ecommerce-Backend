@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using System.Text.Json;
 using Ecommerce.Backend.Supplier.Tests.TestDoubles;
 using Ecommerce_Backend.Application.DTOs.Auth;
 using Ecommerce_Backend.Application.Services.Implementations.Auth;
@@ -17,6 +18,18 @@ namespace Ecommerce.Backend.Supplier.Tests.Unit;
 public sealed class SupplierLoginServiceTests
 {
     [Fact]
+    public void FrontendLoginJsonBindsToTheBackendEmailAndPasswordProperties()
+    {
+        var request = JsonSerializer.Deserialize<LoginRequest>(
+            "{\"email\":\"supplier@example.test\",\"password\":\"correct-password\"}",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.NotNull(request);
+        Assert.Equal("supplier@example.test", request.Email);
+        Assert.Equal("correct-password", request.Password);
+    }
+
+    [Fact]
     public async Task PendingSupplierIsDeniedWithoutJwt()
     {
         var fixture = CreateFixture(SupplierApprovalStatus.Pending);
@@ -24,6 +37,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         Assert.Equal(SupplierLoginOutcome.Pending, result.Outcome);
+        Assert.Equal("ApprovalPending", result.DiagnosticReasonCode);
         Assert.Null(result.LoginResponse);
         Assert.Null(result.RejectionReason);
         Assert.Equal(0, fixture.Jwt.IssueCount);
@@ -56,6 +70,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         Assert.Equal(SupplierLoginOutcome.Rejected, result.Outcome);
+        Assert.Equal("SupplierRejected", result.DiagnosticReasonCode);
         Assert.Equal("Incomplete documents.", result.RejectionReason);
         Assert.Null(result.LoginResponse);
         Assert.Equal(0, fixture.Jwt.IssueCount);
@@ -90,6 +105,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("InactiveUser", result.DiagnosticReasonCode);
         Assert.Equal(0, fixture.SignInManager.PasswordCheckCalls);
     }
 
@@ -103,6 +119,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("SupplierRoleMismatch", result.DiagnosticReasonCode);
         Assert.Equal(0, fixture.SignInManager.PasswordCheckCalls);
     }
 
@@ -116,6 +133,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("SupplierRoleMismatch", result.DiagnosticReasonCode);
         Assert.Equal(0, fixture.SignInManager.PasswordCheckCalls);
     }
 
@@ -127,6 +145,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("SupplierProfileMissing", result.DiagnosticReasonCode);
         Assert.Equal(1, fixture.SignInManager.PasswordCheckCalls);
     }
 
@@ -140,6 +159,7 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("PasswordRejected", result.DiagnosticReasonCode);
         Assert.Equal(1, fixture.SignInManager.PasswordCheckCalls);
         Assert.True(fixture.SignInManager.LockoutOnFailure);
     }
@@ -152,7 +172,20 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("AccountLockedOut", result.DiagnosticReasonCode);
         Assert.Equal(0, fixture.SignInManager.PasswordCheckCalls);
+    }
+
+    [Fact]
+    public async Task LockoutReportedByIdentityPasswordCheckHasLockoutReasonCode()
+    {
+        var fixture = CreateFixture(
+            SupplierApprovalStatus.Approved,
+            passwordResult: SignInResult.LockedOut);
+        var result = await fixture.Service.LoginAsync(ValidRequest());
+        AssertGenericDenial(result, fixture);
+        Assert.Equal("AccountLockedOut", result.DiagnosticReasonCode);
+        Assert.Equal(1, fixture.SignInManager.PasswordCheckCalls);
     }
 
     [Fact]
@@ -163,6 +196,61 @@ public sealed class SupplierLoginServiceTests
         var result = await fixture.Service.LoginAsync(ValidRequest());
 
         AssertGenericDenial(result, fixture);
+        Assert.Equal("UserNotFound", result.DiagnosticReasonCode);
+    }
+
+    [Fact]
+    public async Task InvalidIdentifierIsClassifiedWithoutChangingGenericOutcome()
+    {
+        var fixture = CreateFixture(SupplierApprovalStatus.Approved);
+        var result = await fixture.Service.LoginAsync(new LoginRequest { Email = "not-an-email", Password = "secret" });
+        AssertGenericDenial(result, fixture);
+        Assert.Equal("EmptyOrInvalidIdentifier", result.DiagnosticReasonCode);
+        Assert.Equal(0, fixture.SignInManager.PasswordCheckCalls);
+
+        var missingPassword = await fixture.Service.LoginAsync(new LoginRequest
+            { Email = "supplier@example.test", Password = string.Empty });
+        AssertGenericDenial(missingPassword, fixture);
+        Assert.Equal("EmptyPassword", missingPassword.DiagnosticReasonCode);
+    }
+
+    [Fact]
+    public async Task MissingAndChangedSecurityStampsHaveDistinctReasonCodes()
+    {
+        var missing = CreateFixture(SupplierApprovalStatus.Approved, securityStamp: " ");
+        var missingResult = await missing.Service.LoginAsync(ValidRequest());
+        AssertGenericDenial(missingResult, missing);
+        Assert.Equal("MissingSecurityStamp", missingResult.DiagnosticReasonCode);
+
+        var changed = CreateFixture(SupplierApprovalStatus.Approved);
+        changed.SignInManager.AfterPasswordCheck = () => changed.User!.SecurityStamp = "changed-after-password-check";
+        var changedResult = await changed.Service.LoginAsync(ValidRequest());
+        AssertGenericDenial(changedResult, changed);
+        Assert.Equal("SecurityStampChanged", changedResult.DiagnosticReasonCode);
+    }
+
+    [Fact]
+    public async Task RejectedWithoutReasonAndUnsupportedApprovalStatusAreClassified()
+    {
+        var rejected = CreateFixture(SupplierApprovalStatus.Rejected, rejectedWithoutReason: true);
+        var rejectedResult = await rejected.Service.LoginAsync(ValidRequest());
+        AssertGenericDenial(rejectedResult, rejected);
+        Assert.Equal("RejectedWithoutReason", rejectedResult.DiagnosticReasonCode);
+
+        var unsupported = CreateFixture((SupplierApprovalStatus)999);
+        var unsupportedResult = await unsupported.Service.LoginAsync(ValidRequest());
+        AssertGenericDenial(unsupportedResult, unsupported);
+        Assert.Equal("UnsupportedApprovalStatus", unsupportedResult.DiagnosticReasonCode);
+    }
+
+    [Fact]
+    public async Task SessionCreationRejectionIsClassified()
+    {
+        var fixture = CreateFixture(SupplierApprovalStatus.Approved);
+        fixture.Sessions.RejectSessionCreation = true;
+        var result = await fixture.Service.LoginAsync(ValidRequest());
+        AssertGenericDenial(result, fixture);
+        Assert.Equal("SessionCreationRejected", result.DiagnosticReasonCode);
     }
 
     [Fact]
@@ -229,10 +317,12 @@ public sealed class SupplierLoginServiceTests
         bool isLockedOut = false,
         SignInResult? passwordResult = null,
         IReadOnlyList<string>? roles = null,
-        bool includeUser = true)
+        bool includeUser = true,
+        string? securityStamp = null,
+        bool rejectedWithoutReason = false)
     {
         var user = includeUser
-            ? new ApplicationUser { Id = Guid.NewGuid(), Email = "supplier@example.test", IsActive = isActive, SecurityStamp = Guid.NewGuid().ToString("N") }
+            ? new ApplicationUser { Id = Guid.NewGuid(), Email = "supplier@example.test", IsActive = isActive, SecurityStamp = securityStamp ?? Guid.NewGuid().ToString("N") }
             : null;
         var userManager = new FakeUserManager
         {
@@ -246,12 +336,13 @@ public sealed class SupplierLoginServiceTests
         };
         var repository = new FakeSupplierRepository(user is not null && supplierStatus is SupplierApprovalStatus status
             ? [FakeSupplierRepository.CreateSupplier(
-                1, status, user.Email!, rejectionReason, user.Id)]
+                1, status, user.Email!, rejectionReason, user.Id, rejectedWithoutReason)]
             : []);
         var jwt = new RecordingJwtTokenService();
-        var service = new SupplierLoginService(userManager, signInManager, repository, jwt, new FakeAuthSessionService());
+        var sessions = new FakeAuthSessionService();
+        var service = new SupplierLoginService(userManager, signInManager, repository, jwt, sessions);
 
-        return new LoginFixture(service, signInManager, jwt, user?.Id ?? Guid.Empty);
+        return new LoginFixture(service, signInManager, jwt, user?.Id ?? Guid.Empty, sessions, user);
     }
 
     private static LoginRequest ValidRequest() => new()
@@ -264,7 +355,9 @@ public sealed class SupplierLoginServiceTests
         SupplierLoginService Service,
         FakeSignInManager SignInManager,
         RecordingJwtTokenService Jwt,
-        Guid UserId);
+        Guid UserId,
+        FakeAuthSessionService Sessions,
+        ApplicationUser? User);
 
     private sealed class RecordingJwtTokenService : IJwtTokenService
     {

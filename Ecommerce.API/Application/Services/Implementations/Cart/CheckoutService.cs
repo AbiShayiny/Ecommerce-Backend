@@ -25,6 +25,29 @@ public sealed class CheckoutService(
 {
     private const decimal MaximumOrderTotal = 9_999_999_999_999_999.99m;
 
+    public async Task<CheckoutOutcomeResponse> GetOutcomeAsync(Guid buyerUserId, Guid idempotencyKey, CancellationToken cancellationToken)
+    {
+        var outcome = await dbContext.CheckoutOutcomes.AsNoTracking().SingleOrDefaultAsync(
+            row => row.BuyerUserId == buyerUserId && row.CheckoutKey == idempotencyKey, cancellationToken);
+        var response = outcome is null ? null : await ReadVerifiedOutcomeAsync(outcome, cancellationToken);
+        return response is null ? new("unresolved", null) : new("committed", response);
+    }
+
+    private async Task<CheckoutResponse?> ReadVerifiedOutcomeAsync(CheckoutOutcome outcome, CancellationToken cancellationToken)
+    {
+        var response = CheckoutOutcomeSnapshot.Read(outcome);
+        if (response is null) return null;
+        var orders = await dbContext.Orders.AsNoTracking()
+            .Where(order => order.BuyerUserId == outcome.BuyerUserId && order.CheckoutKey == outcome.CheckoutKey)
+            .Select(order => new { order.Id, order.SupplierId, order.Total, order.Currency, order.PaymentMethod })
+            .ToListAsync(cancellationToken);
+        if (orders.Count != response.Orders.Count) return null;
+        var byId = orders.ToDictionary(order => order.Id);
+        return response.Orders.All(item => byId.TryGetValue(item.OrderId, out var order) &&
+            order.SupplierId == item.SupplierId && order.Total == item.Total &&
+            order.Currency == item.Currency && order.PaymentMethod == item.PaymentMethod) ? response : null;
+    }
+
     public async Task<CheckoutResult> CheckoutAsync(
         Guid buyerUserId, Guid idempotencyKey, CheckoutRequest request, CancellationToken cancellationToken)
     {
@@ -51,15 +74,19 @@ public sealed class CheckoutService(
             return new(CheckoutStatus.IneligibleBuyer);
         }
 
-        var previous = await dbContext.Orders.AsNoTracking()
-            .Where(order => order.BuyerUserId == buyerUserId && order.CheckoutKey == idempotencyKey)
-            .OrderBy(order => order.SupplierId).ToListAsync(cancellationToken);
-        if (previous.Count != 0)
+        var outcome = await dbContext.CheckoutOutcomes.AsNoTracking().SingleOrDefaultAsync(
+            row => row.BuyerUserId == buyerUserId && row.CheckoutKey == idempotencyKey, cancellationToken);
+        if (outcome is not null)
         {
-            return previous.All(order => order.PaymentMethod == request.PaymentMethod)
-                ? Success(previous)
-                : new(CheckoutStatus.Conflict);
+            var original = await ReadVerifiedOutcomeAsync(outcome, cancellationToken);
+            return CheckoutOutcomeSnapshot.ResolveRetry(outcome, original, request.PaymentMethod);
         }
+
+        // An old checkout lacks a trustworthy complete manifest. Do not create another order
+        // or report a definitive rejection for a key that may already have committed.
+        if (await dbContext.Orders.AsNoTracking().AnyAsync(
+                order => order.BuyerUserId == buyerUserId && order.CheckoutKey == idempotencyKey, cancellationToken))
+            return new(CheckoutStatus.OutcomeUnresolved);
 
         var items = await cartRepository.LoadActiveItemsAsync(buyerUserId, cancellationToken);
         if (items.Count == 0)
@@ -110,11 +137,13 @@ public sealed class CheckoutService(
             }
         }
 
+        var success = Success(orders);
         dbContext.Orders.AddRange(orders);
+        dbContext.CheckoutOutcomes.Add(CheckoutOutcomeSnapshot.Create(buyerUserId, idempotencyKey, success.Checkout!));
         cartRepository.Consume(items);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Success(orders);
+        return success;
     }
 
     private async Task<bool> LockEligibleBuyerAsync(Guid buyerUserId, CancellationToken cancellationToken)
