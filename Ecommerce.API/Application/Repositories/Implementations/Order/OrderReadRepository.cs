@@ -124,10 +124,26 @@ public sealed class OrderReadRepository(ApplicationDbContext dbContext) : IOrder
              order.PickupCollectionInstructions, order.ReadyAtUtc, order.CollectedAtUtc))
         .SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<OrderDetailsResponse?> FindSupplierOwnedAsync(
+        Guid orderId, int supplierId, CancellationToken cancellationToken)
+    {
+        var details = await Details(dbContext.Orders.AsNoTracking()
+            .Where(order => order.Id == orderId && order.SupplierId == supplierId)).SingleOrDefaultAsync(cancellationToken);
+        if (details is null) return null;
+        var biddingItems = await dbContext.Set<Ecommerce_Backend.Domain.Entities.Order.BiddingOrderItem>().AsNoTracking()
+            .Where(item => item.OrderId == orderId).OrderBy(item => item.BiddingRequestItemId)
+            .Select(item => new BiddingOrderItemResponse(item.BiddingAwardItemId, item.BiddingOfferId,
+                item.BiddingRequestItemId, item.Quantity, item.UnitPrice, item.LineTotal))
+            .ToListAsync(cancellationToken);
+        return details with { BiddingItems = biddingItems };
+    }
+
     internal IQueryable<OrderDetailsResponse> OwnedDetails(Guid orderId, Guid buyerUserId) =>
-        (from order in dbContext.Orders.AsNoTracking()
+        Details(dbContext.Orders.AsNoTracking().Where(order => order.Id == orderId && order.BuyerUserId == buyerUserId));
+
+    private IQueryable<OrderDetailsResponse> Details(IQueryable<OrderEntity> orders) =>
+        (from order in orders
          join supplier in dbContext.Suppliers.AsNoTracking() on order.SupplierId equals supplier.Id
-         where order.Id == orderId && order.BuyerUserId == buyerUserId
          select new OrderDetailsResponse(
              order.Id,
              supplier.Id,

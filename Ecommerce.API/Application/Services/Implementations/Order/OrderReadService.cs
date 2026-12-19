@@ -21,6 +21,20 @@ public sealed class OrderReadService(IOrderReadRepository repository)
         return new SupplierOrderListResponse(items, query.Page, query.PageSize, totalCount, totalPages);
     }
 
+    /// <summary>EligibleSupplier is false when the caller is not an approved, active Supplier.
+    /// Order is null when the order is missing or belongs to another Supplier.</summary>
+    public async Task<(bool EligibleSupplier, OrderDetailsResponse? Order)> FindSupplierOwnedAsync(
+        AuthenticatedJwtAccount account, Guid orderId, CancellationToken cancellationToken)
+    {
+        var supplierId = await repository.FindEligibleSupplierIdAsync(account.UserId, account.TokenVersion, cancellationToken);
+        if (supplierId is null)
+        {
+            return (false, null);
+        }
+
+        return (true, await repository.FindSupplierOwnedAsync(orderId, supplierId.Value, cancellationToken));
+    }
+
     public async Task<BuyerOrderHistoryResponse> ListOwnedAsync(
         Guid buyerUserId, BuyerOrderHistoryQuery query, CancellationToken cancellationToken)
     {
